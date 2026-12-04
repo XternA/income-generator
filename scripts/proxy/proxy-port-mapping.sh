@@ -24,11 +24,11 @@ sync_port_mapping() {
     install_count="$1"
 
     if [ -z "$port_mapping_data_set" ]; then
-        app_data=$(jq -r '.[] | select(has("proxy_port")) | "\(.name) \(.proxy_port.host) \(.proxy_port.container)"' "$JSON_FILE")
+        port_mapping_data=$(jq -r '.[] | select(.is_enabled == true and .proxy_port != null) | "\(.name) \(.proxy_port.host) \(.proxy_port.container)"' "$JSON_FILE")
         port_mapping_data_set=1
     fi
 
-    printf '%s\n%s\n' "$limit_data" "$app_data" | awk \
+    printf '%s\n%s\n' "$limit_data" "$port_mapping_data" | awk \
         -v install_count="$install_count" \
         -v deployfile="$ENV_DEPLOY_PROXY_FILE" \
         -v composefile="$TUNNEL_COMPOSE_FILE" \
@@ -41,11 +41,6 @@ sync_port_mapping() {
             while ((getline line < deployfile) > 0) deploy[line] = 1
             close(deployfile)
 
-            tun_host = 5000 + install_count
-            ports = "            - " tun_host ":8080\n"
-            seen["8080"] = 1
-            port_csv = "8080"
-
             for (i = 1; i <= app_count; i++) {
                 name = app_order[i]
                 if (!(name "=ENABLED" in deploy)) continue
@@ -55,13 +50,13 @@ sync_port_mapping() {
                 if (cp in seen) continue
                 host_port = base_port[name] + install_count
                 ports = ports "            - " host_port ":" cp "\n"
-                port_csv = port_csv "," cp
+                port_csv = port_csv (port_csv == "" ? "" : ",") cp
                 seen[cp] = 1
             }
             if (ports != "") {
                 rule = "iptables -t mangle -A OUTPUT -p tcp"
                 rule = rule (port_csv ~ /,/ ? " -m multiport --sports " : " --sport ") port_csv
-                extra_cmd = "            - EXTRA_COMMANDS=" rule " -j MARK --set-mark 0x22b"
+                extra_cmd = "            - EXTRA_COMMANDS=" rule " -j MARK --set-mark \"$${FWMARK}\""
             }
             while ((getline line < composefile) > 0) {
                 if (line ~ /^[[:space:]]*ports:/) { skip=1; continue }

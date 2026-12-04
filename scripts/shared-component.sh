@@ -3,7 +3,7 @@
 [ -n "$__SHARED_COMPONENT_CACHED" ] && return
 __SHARED_COMPONENT_CACHED=1
 
-# Shared path files
+# Shared paths
 export ROOT_DIR=$(pwd)
 export IGM_HOME="${IGM_HOME:-$ROOT_DIR}"
 export ENV_FILE="$IGM_HOME/.env.run"
@@ -18,11 +18,11 @@ export COMPOSE_DIR="$ROOT_DIR/compose"
 export PROXY_FILE="$IGM_HOME/proxies.txt"
 export PROXY_INSTALL_LIMIT="$IGM_HOME/.env.proxy.limit"
 
-# Shared Docker labels for scoped operations
+# Docker project labels
 export IGM_PROJECT_LABEL="project=standard"
 export IGM_PROXY_PROJECT_LABEL="project=proxy"
 
-# Shared system files
+# Compose environment files
 export SYSTEM_ENV_FILES="
 --env-file $ENV_FILE
 --env-file $ENV_SYSTEM_FILE
@@ -30,10 +30,16 @@ export SYSTEM_ENV_FILES="
 --env-file $ENV_PLATFORM_OVERRIDE_FILE
 "
 
-# Pre-source components ----------------
 . scripts/system-detect.sh
 
-# Declared util component ----------------
+
+case "$OS_DOCKER_ARCH" in
+    arm32v7) IGM_WATCHTOWER_PLATFORM=${IGM_WATCHTOWER_PLATFORM:-linux/arm/v6} ;;
+    *)       IGM_WATCHTOWER_PLATFORM=${IGM_WATCHTOWER_PLATFORM:-} ;;
+esac
+export IGM_WATCHTOWER_PLATFORM
+
+# Runtime commands
 export SYS_INFO="sh scripts/arch.sh"
 export ENCRYPTOR="sh scripts/encryptor.sh"
 export CLEANUP="sh scripts/cleanup.sh"
@@ -45,11 +51,9 @@ export SET_LIMIT="sh scripts/set-limit.sh"
 export UPDATE_CHECKER="sh scripts/check-tool-update.sh"
 export VIEW_CONFIG="sh scripts/config-viewer.sh"
 
-# Declared quick util operation ----------------
 export ENCRYPT_CRED="$ENCRYPTOR -e"
 export DECRYPT_CRED="$ENCRYPTOR -d"
 
-# Declare tool alias ----------------
 case "$OS" in
     Linux)
         export SED="sed" 

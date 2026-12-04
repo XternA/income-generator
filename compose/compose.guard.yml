@@ -1,0 +1,4 @@
+networks:
+    default:
+        name: ${IGM_GUARD_BRIDGE:?Guard network not initialised}
+        external: true

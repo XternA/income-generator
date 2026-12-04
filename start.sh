@@ -1,5 +1,12 @@
 #!/bin/sh
 
+if [ "${1:-}" = proxy ]; then
+    case "${2:-}" in
+        test) shift 2; exec sh scripts/proxy/proxy-preflight.sh "$@" ;;
+        caps|route) shift; exec sh scripts/proxy/proxy-control.sh "$@" ;;
+    esac
+fi
+
 . scripts/banner.sh
 . scripts/shared-component.sh
 . scripts/core/system.sh
@@ -11,6 +18,7 @@
 . scripts/arch-platform-runtime.sh
 . scripts/sub-menu/app-manager.sh
 . scripts/runtime/container-config.sh
+. scripts/runtime/guard/guard-lock.sh
 . scripts/runtime/runtime-manager.sh
 
 get_stats() {
@@ -225,7 +233,6 @@ manage_tool() {
                 display_banner
                 rm -rf "$ENV_FILE" "$VAULT_FILE" "$VAULT_FILE.key" "$ENV_SYSTEM_FILE" "${ENV_DEPLOY_FILE}.save" "$ENV_DEPLOY_PROXY_FILE" "$ENV_IMAGE_TAG_FILE" "$ENV_PLATFORM_OVERRIDE_FILE"
                 
-                # Re-init some default setups
                 sh scripts/init.sh > /dev/null 2>&1
                 get_stats
                 $APP_SELECTION --default
@@ -281,10 +288,29 @@ tool_reset() {
     done
 }
 
+guard_menu() {
+    while true; do
+        display_banner
+        guard_status
+        echo
+        echo "1. Enable isolation"
+        echo "2. Disable isolation"
+        echo "0. Return to Main Menu"
+        printf "\nSelect an option (0-2): "; read -r _guard_choice
+        case "$_guard_choice" in
+            1) guard_locked guard_enable >/dev/null 2>&1 && printf "\nIsolation enabled.\n" || printf "\nCould not enable isolation. Run igm guard on for diagnostics.\n" ;;
+            2) guard_locked guard_disable >/dev/null 2>&1 && printf "\nIsolation disabled.\n" || printf "\nCould not disable isolation. Run igm guard off for diagnostics.\n" ;;
+            0) break ;;
+            *) printf "\nInvalid option.\n" ;;
+        esac
+        printf "\nPress Enter to continue..."; read -r _
+    done
+}
+
 main_menu() {
     NEW_UPDATE=$($UPDATE_CHECKER)
 
-    options="(1-9)"
+    options="(1-10)"
 
     while true; do
         display_banner --noline
@@ -300,6 +326,7 @@ main_menu() {
         echo "7. Manage Runtime"
         echo "8. Change Resource Limits"
         echo "9. Manage Tool"
+        echo "10. Network Isolation"
         echo "0. Quit"
         printf "\nSelect an option $options: "; read -r choice
 
@@ -314,6 +341,7 @@ main_menu() {
             7) runtime_menu ;;
             8) option_8 ;;
             9) manage_tool ;;
+            10) guard_menu ;;
             *)
                 printf "\nInvalid option. Please select a valid option $options.\n"
                 printf "\nPress Enter to continue..."; read -r input
@@ -322,7 +350,6 @@ main_menu() {
     done
 }
 
-# Main script
 
 SYS_INFO="Hostname:         $CORE_HOSTNAME
 Platform:         $CORE_OS_DISPLAY ($CORE_OS_ID)
@@ -358,9 +385,40 @@ case "$1" in
         fi
         ;;
     proxy)
-        set -- "$2"
+        shift
         . scripts/proxy/proxy-menu.sh
+        _proxy_rc=$?
+        if [ "${1:-}" = install ] && [ "$_proxy_rc" -ne 0 ]; then
+            $POST_OPS
+            exit "$_proxy_rc"
+        fi
         clear_screen
+        ;;
+    guard)
+        shift
+        case "${1:-status}" in
+            status) guard_status ;;
+            json) guard_status_json ;;
+            check) guard_check ;;
+            probe) guard_probe_json ;;
+            on|enable) guard_locked guard_enable ;;
+            off|disable) guard_locked guard_disable ;;
+            apply) guard_locked guard_apply_checked ;;
+            version) printf '%s\n' "$IGM_GUARD_VERSION" ;;
+            boot)
+                guard_boot_prepare || exit 1
+                start_applications_noninteractive || exit 1
+                start_proxy_applications || exit 1
+                exit 0
+                ;;
+            *)
+                printf "usage: igm guard [status|on|off]\n" >&2
+                exit 2
+                ;;
+        esac
+        _guard_rc=$?
+        $POST_OPS
+        exit "$_guard_rc"
         ;;
     start)
         shift

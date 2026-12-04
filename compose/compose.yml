@@ -2,6 +2,7 @@ services:
     watchtower-igm:
         container_name: watchtower-igm
         image: nickfedor/watchtower
+        platform: ${IGM_WATCHTOWER_PLATFORM:-}
         restart: always
         read_only: true
         security_opt:
@@ -12,15 +13,20 @@ services:
         command: >
             --cleanup
             --no-startup-message
-            --rolling-restart
+            --rolling-restart=${IGM_WATCHTOWER_ROLLING_RESTART:-true}
             --interval 14400
             --scope igm
             --http-api-periodic-polls
         dns:
             - 1.1.1.1
             - 8.8.8.8
-        volumes:
-            - /var/run/docker.sock:/var/run/docker.sock
+        environment:
+            - DOCKER_HOST=tcp://sockguard-igm:2375
+        depends_on:
+            - sockguard-igm
+        networks:
+            - default
+            - sockguard
         cpus: $CPU_LIMIT
         mem_limit: $RAM_LIMIT
         mem_reservation: $RAM_RESERVE
@@ -31,3 +37,37 @@ services:
                 max-file: 1
         healthcheck:
             disable: true
+
+    sockguard-igm:
+        container_name: sockguard-igm
+        image: ghcr.io/xterna/sockguard:2.4.6
+        restart: always
+        user: "0:0"
+        read_only: true
+        cap_drop:
+            - ALL
+        security_opt:
+            - no-new-privileges:true
+        volumes:
+            - /var/run/docker.sock:/var/run/docker.sock:ro
+        networks:
+            - sockguard
+        environment:
+            - SOCKGUARD_REQUEST_BODY_CONTAINER_CREATE_ALLOWED_BIND_MOUNTS=${DATA_DIR}
+            - SOCKGUARD_LISTEN_ADDRESS=:2375
+            - SOCKGUARD_LISTEN_INSECURE_ALLOW_PLAIN_TCP=true
+            - SOCKGUARD_LISTEN_INSECURE_ALLOW_UNAUTHENTICATED_CLIENTS=true
+        cpus: $ALT_MIN_CPU_LIMIT
+        mem_limit: 64M
+        mem_reservation: 32M
+        logging:
+            driver: json-file
+            options:
+                max-size: 10k
+                max-file: 1
+        healthcheck:
+            disable: true
+
+networks:
+    sockguard:
+        internal: true

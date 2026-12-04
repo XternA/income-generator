@@ -105,11 +105,12 @@ services:
     mysterium:
         container_name: mysterium
         image: mysteriumnetwork/myst
-        restart: always
+        restart: "no"
         hostname: $DEVICE_ID
         labels:
             - project=standard
             - com.centurylinklabs.watchtower.scope=igm
+            - com.centurylinklabs.watchtower.monitor-only=true
         cap_add:
             - NET_ADMIN
         command: --ui.address=0.0.0.0 service --agreed-terms-and-conditions

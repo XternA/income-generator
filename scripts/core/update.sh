@@ -23,5 +23,12 @@ CORE_apply_update() {
         fi
     fi
 
+    if [ "$_rc" -eq 0 ] && [ -f "$ROOT_DIR/scripts/runtime/guard/guard-cli.sh" ]; then
+        (
+            cd "$ROOT_DIR" || exit 0
+            IGM_HOME="$IGM_HOME" sh scripts/runtime/guard/guard-cli.sh reapply
+        ) || printf 'igm guard: rules reapply deferred (run igm guard apply)\n' >&2
+    fi
+
     return "$_rc"
 }

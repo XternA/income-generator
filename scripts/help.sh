@@ -11,7 +11,6 @@ if [ "$OS_IS_WSL" = "true" ]; then
     fi
 fi
 
-# --- IGM Help -----------------------------------------------
 printf "Quick action menu of common operations.
 
 Usage: igm ${RED}|${NC} igm [option] ${RED}|${NC} igm [option] [arg]

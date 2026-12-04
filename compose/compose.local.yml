@@ -27,7 +27,7 @@ services:
 
     packetstream:
         container_name: packetstream
-        image: ghcr.io/xterna/packetstream
+        image: packetstream/psclient:latest
         restart: always
         hostname: $DEVICE_ID
         labels:

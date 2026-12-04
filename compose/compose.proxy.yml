@@ -6,22 +6,47 @@ services:
         hostname: $DEVICE_ID
         labels:
             - project=proxy
-            - com.centurylinklabs.watchtower.scope=igm
             - role=infra
+            - com.centurylinklabs.watchtower.scope=igm
+            - com.centurylinklabs.watchtower.monitor-only=true
+        dns:
+            - &dns_primary 1.1.1.1
+            - &dns_secondary 8.8.8.8
         environment:
-            - LOGLEVEL=error
-            - PROXY=${PROXY_URL:-}
-            - TCP_AUTO_TUNING=1
-            - MTU=1400
+            LOGLEVEL: error
+            PROXY: ${PROXY_URL:-}
+            TCP_AUTO_TUNING: "1"
+            MTU: "1400"
+            FWMARK: "0x22b"
+            DNS_PRIMARY: *dns_primary
+            DNS_SECONDARY: *dns_secondary
+        entrypoint:
+            - /bin/sh
+            - -ec
+            - >-
+                iptables -I OUTPUT -o eth0 -m mark ! --mark "$${FWMARK}" -j DROP &&
+                ip6tables -I OUTPUT -o eth0 -m mark ! --mark "$${FWMARK}" -j DROP &&
+                iptables -I OUTPUT -d 127.0.0.11 -j DROP &&
+                if grep -q '^nameserver 127\.0\.0\.11$' /etc/resolv.conf; then
+                    printf 'nameserver %s\n' "$${DNS_PRIMARY}" "$${DNS_SECONDARY}" > /etc/resolv.conf;
+                fi &&
+                exec /entrypoint.sh
+        healthcheck:
+            test:
+                - CMD-SHELL
+                - >-
+                    iptables -C OUTPUT -d 127.0.0.11 -j DROP &&
+                    iptables -C OUTPUT -o eth0 -m mark ! --mark "$${FWMARK}" -j DROP &&
+                    ip6tables -C OUTPUT -o eth0 -m mark ! --mark "$${FWMARK}" -j DROP
+            interval: 2s
+            timeout: 1s
+            retries: 5
         cap_add:
             - NET_ADMIN
         security_opt:
             - no-new-privileges:true
         pids_limit: 200
-        network_mode: bridge
-        dns:
-            - 1.1.1.1
-            - 8.8.8.8
+        network_mode: ${IGM_PROXY_NETWORK:-bridge}
         devices:
             - /dev/net/tun:/dev/net/tun
         cpus: $ALT_MIN_CPU_LIMIT

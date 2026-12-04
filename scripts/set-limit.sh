@@ -22,5 +22,9 @@ if ! CORE_set_resource_limit "$1"; then
 fi
 CORE_calculate_limits "$1"
 CORE_persist_limits
-CORE_apply_limits
-echo "New resource limit set to: $(echo $1 | tr '[:lower:]' '[:upper:]')"
+. scripts/runtime/container-config.sh
+if CORE_apply_limits; then
+    echo "New resource limit set to: $(printf '%s' "$1" | tr '[:lower:]' '[:upper:]')"
+else
+    echo "Resource limit saved; live limits could not be fully applied." >&2
+fi

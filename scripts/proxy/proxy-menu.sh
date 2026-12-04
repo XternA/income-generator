@@ -56,7 +56,15 @@ install_proxy_app() {
         printf "Proxy application still active.\nRemove existing applications first.\n"
         printf "\nPress Enter to continue..."; read -r _
     else
-        sh "scripts/proxy/proxy-manager.sh" install
+        sh "scripts/proxy/proxy-manager.sh" install || {
+            _install_rc=$?
+            printf "\nProxy installation failed (exit %s).\n" "$_install_rc" >&2
+            if [ -t 0 ]; then
+                printf "Press Enter to continue..." >&2
+                read -r _
+            fi
+            return "$_install_rc"
+        }
     fi
 }
 
@@ -329,14 +337,13 @@ main_menu() {
     done
 }
 
-# Main script
 if [ ! -f "$ENV_DEPLOY_PROXY_FILE" ]; then
     $APP_SELECTION --default proxy
 else
     $APP_SELECTION --import proxy
 fi
 
-case "$1" in
+case "${1:-}" in
     "") main_menu ;;
     setup) setup_proxy ;;
     app) select_proxy_app ;;

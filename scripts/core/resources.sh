@@ -88,23 +88,32 @@ CORE_set_resource_limit() {
     CORE_upsert_env "RESOURCE_LIMIT" "$1" "$ENV_SYSTEM_FILE"
 }
 
-CORE_apply_limits() {
-    _std=$(docker ps --filter "label=project=standard" --format '{{.Names}}' 2>/dev/null)
-    if [ -n "$_std" ]; then
-        printf '%s\n' "$_std" | xargs docker update \
-            --cpus="$CORE_CPU_LIMIT" \
-            --memory="$CORE_RAM_LIMIT" \
-            --memory-swap="$CORE_RAM_LIMIT" \
-            --memory-reservation="$CORE_RAM_RESERVE" \
-            > /dev/null 2>&1 || true
-    fi
-    _proxy=$(docker ps --filter "label=project=proxy" --format '{{.Names}}' 2>/dev/null)
-    if [ -n "$_proxy" ]; then
-        printf '%s\n' "$_proxy" | xargs docker update \
-            --cpus="$CORE_ALT_MIN_CPU_LIMIT" \
-            --memory="$CORE_RAM_LIMIT" \
-            --memory-swap="$CORE_RAM_LIMIT" \
-            --memory-reservation="$CORE_RAM_RESERVE" \
-            > /dev/null 2>&1 || true
-    fi
-}
+CORE_apply_limits() (
+    running=$("$CONTAINER_ALIAS" ps --filter label=project \
+        --format '[{{json .ID}},{{json (.Label "project")}},{{json (.Label "com.docker.compose.service")}}]') || return 1
+    [ -n "$running" ] || return 0
+
+    # Read class references, not deployment credentials or the previous tier's values.
+    set -- -f "$COMPOSE_DIR/compose.yml"
+    for file in "$COMPOSE_DIR"/compose.*.yml; do set -- "$@" -f "$file"; done
+    cpus=$(runtime_compose --env-file /dev/null --profile '*' "$@" config --no-interpolate --format json |
+        jq -ce --arg normal "$CORE_CPU_LIMIT" --arg alt "$CORE_ALT_MIN_CPU_LIMIT" '
+            .services | map_values(select(.mem_limit == "$RAM_LIMIT" and .mem_reservation == "$RAM_RESERVE") |
+                {"$CPU_LIMIT": $normal, "$ALT_MIN_CPU_LIMIT": $alt}[.cpus])') || return 1
+
+    # Proxy deployment appends its numeric set ID to the Compose service key.
+    updates=$(printf '%s\n' "$running" | jq -r --argjson cpus "$cpus" '
+        . as [$id, $project, $service] | select($project == "standard" or $project == "proxy") |
+        (if $project == "proxy" and ($cpus | has($service) | not) then $service | sub("-[0-9]+$"; "")
+         else $service end) as $key |
+        select($cpus[$key] != null) | [$id, $cpus[$key]] | @tsv') || return 1
+    status=0
+    while read -r id cpu; do
+        [ -n "$id" ] || continue
+        "$CONTAINER_ALIAS" update --cpus="$cpu" --memory="$CORE_RAM_LIMIT" \
+            --memory-swap="$CORE_RAM_LIMIT" --memory-reservation="$CORE_RAM_RESERVE" "$id" >/dev/null || status=1
+    done <<EOF
+$updates
+EOF
+    return "$status"
+)

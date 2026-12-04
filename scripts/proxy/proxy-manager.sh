@@ -6,11 +6,16 @@ BANNER_MODE=proxy
 . scripts/util/app-import-reader.sh
 . scripts/proxy/proxy-app-limiter.sh
 . scripts/proxy/proxy-port-mapping.sh
+. scripts/runtime/guard/guard.sh
+. scripts/proxy/proxy-exit-probe.sh
+. scripts/proxy/proxy-caps.sh
+. scripts/proxy/proxy-lifecycle.sh
+unset _proxy_lifecycle_held
+. scripts/proxy/proxy-caps-service.sh
 
 PROXY_APP_NAME="tun2socks"
 ENV_PROXY_FILE="$ROOT_DIR/.env.proxy"
 TUNNEL_COMPOSE_FILE="$COMPOSE_DIR/compose.proxy.yml"
-WATCHTOWER="sh $ROOT_DIR/scripts/runtime/watchtower.sh"
 
 LOADED_ENV_FILES="
 $SYSTEM_ENV_FILES
@@ -26,7 +31,6 @@ COMPOSE_FILES="
 "
 
 __cleanup_proxy_installation() {
-    # Kill any running docker process immediately
     [ -n "$docker_bg_pid" ] && kill -TERM $docker_bg_pid 2>/dev/null && wait $docker_bg_pid 2>/dev/null
 
     printf "\n\n${YELLOW}Installation interrupted. Cleaning up...${NC}\n"
@@ -42,14 +46,13 @@ __cleanup_proxy_installation() {
     # Collect all proxy container IDs
     all_containers=$($CONTAINER_ALIAS ps -a -q -f "label=project=proxy" | tr '\n' ' ')
 
-    # Batch remove all containers
+    # Batch remove proxy containers and prune unused proxy resources
     if [ -n "$all_containers" ]; then
         $CONTAINER_ALIAS rm -f $all_containers > /dev/null 2>&1
         $CONTAINER_ALIAS volume prune -f --filter "label=$IGM_PROXY_PROJECT_LABEL" > /dev/null 2>&1
         $CONTAINER_ALIAS network prune -f --filter "label=$IGM_PROXY_PROJECT_LABEL" > /dev/null 2>&1
     fi
 
-    # Remove temporary files
     temp_files="$ENV_PROXY_FILE ${TUNNEL_COMPOSE_FILE}.bk"
     for compose_file in $COMPOSE_FILES; do
         [ "$compose_file" != "-f" ] && temp_files="$temp_files ${compose_file}.bk"
@@ -64,7 +67,13 @@ __cleanup_proxy_installation() {
 
 
 retrieve_app_data() {
-    APP_DATA=$(extract_app_data .alias .is_enabled .proxy_uuid)
+    APP_DATA=$(extract_app_data .alias .is_enabled .proxy_uuid) || return 1
+    skipped_mysterium=false
+    if [ "${1:-}" = install ]; then
+        eligible=$(printf '%s\n' "$APP_DATA" | awk '$1 != "MYSTERIUM"') || return 1
+        [ "$APP_DATA" = "$eligible" ] || skipped_mysterium=true
+        APP_DATA=$eligible
+    fi
 }
 
 __validate_limit_data_format() {
@@ -128,6 +137,9 @@ display_info() {
     type="$1"
     is_install="${2-true}"
     can_install="true"
+    if [ "$skipped_mysterium" = true ]; then
+        printf '%s\n' 'Skipping Mysterium for proxy deployment; its standalone node is unchanged.'
+    fi
 
     can_install_app=$(printf '%s\n' "$APP_DATA" | awk '$3 == "true" { print "true"; exit }')
 
@@ -193,6 +205,10 @@ update_app_uuid() {
 }
 
 install_proxy_instance() {
+    proxy_lifecycle_run _install_proxy_instance "$@"
+}
+
+_install_proxy_instance() {
     __validate_limit_data_format || exit 1
 
     while true; do
@@ -205,7 +221,7 @@ install_proxy_instance() {
                 ;;
             a)
                 $APP_SELECTION proxy proxy
-                retrieve_app_data
+                retrieve_app_data install || return 1
                 ;;
             l)
                 proxy_app_limiter
@@ -229,6 +245,12 @@ install_proxy_instance() {
                 ;;
         esac
     done
+
+    export MYSTERIUM=DISABLED
+
+    guard_ensure_ready || return 1
+    IGM_PROXY_NETWORK=$(proxy_guard_network) || return 1
+    export IGM_PROXY_NETWORK
 
     > "$ENV_PROXY_FILE"
 
@@ -256,12 +278,12 @@ install_proxy_instance() {
     printf "Installing proxy applications...\n\n"
     printf "Total Proxies: ${RED}$ACTIVE_PROXIES${NC}\n\n"
 
-    # Make a of the base env file to restore state after working with it
     TMP_ENV_DEPLOY_PROXY_FILE="$ENV_DEPLOY_PROXY_FILE.bak"
     cp "$ENV_DEPLOY_PROXY_FILE" "$TMP_ENV_DEPLOY_PROXY_FILE"
 
     install_count=1
     proxy_entry_pointer=1
+    install_failed=false
     while IFS= read -r proxy_url; do
         case "$proxy_url" in
             "") continue ;;
@@ -274,12 +296,17 @@ install_proxy_instance() {
             break
         fi
 
+        if proxy_caps_blocked "$install_count"; then
+            printf 'Proxy set %s refused: traffic cap already reached.\n' "$install_count" >&2
+            install_failed=true
+            break
+        fi
+
         printf "${GREEN}[ ${YELLOW}Installing Proxy Set ${RED}${install_count} ${GREEN}]${NC}\n"
         display_proxy_info "$proxy_url"
         echo "PROXY_URL=$proxy_url" > "$ENV_PROXY_FILE"
 
         echo "$APP_DATA" | while read -r name alias is_enabled proxy_uuid; do
-            # Skip app if over install limit
             app_limit=$(get_app_install_limit "$name")
             if [ "$app_limit" != "null" ] && [ "$install_count" -gt "$app_limit" ]; then
                 tmp=$(mktemp)
@@ -304,35 +331,33 @@ install_proxy_instance() {
                 if [ "$compose_file" != "-f" ]; then
                     grep -q "$app_name" "$compose_file" || continue
 
+                    # Move selected services into the tunnel namespace
                     if ! grep -q "${app_name}-[0-9]:" "$compose_file"; then
-                        # Add depends on service
                         if ! grep -q "depends_on:" "$compose_file"; then
                             awk '/restart:/ {
-                                print $0 "\n        depends_on:\n            - '"${PROXY_APP_NAME}-${install_count}"'"
+                                print $0 "\n        depends_on:\n            '"${PROXY_APP_NAME}-${install_count}"':\n                condition: service_healthy"
                                 next
                             } 1' "$compose_file" > tmp && mv tmp "$compose_file"
                         fi
 
-                        # Remove defined ports
-                        awk -v url="$proxy_url" '
-                            BEGIN { skip_ports = 0; in_env = 0 }
+                        awk '
+                            BEGIN { skip_ports = 0 }
 
-                            # Remove ports section
                             /^[[:space:]]*ports:/ { skip_ports = 1; next }
                             skip_ports && /^[[:space:]]*-/ { next }
                             skip_ports && !/^[[:space:]]*-/ { skip_ports = 0 }
+                            /^[[:space:]]*dns:/ {
+                                print "        cap_drop:"
+                                print "            - NET_RAW"
+                                print "            - NET_ADMIN"
+                            }
                             { print }
                         ' "$compose_file" > tmp && mv tmp "$compose_file"
         
-                        # ==== Batch sed operations ====
-                        # Set project to proxy
-                        # Replace DNS with proxy network
-                        # Update container name
-                        # Update proxy network and depends on
-                        # Update volume dir
                         new_app_name="${app_name}-${install_count}"
                         $SED -i \
                             -e "s/project=standard/project=proxy/" \
+                            -e 's/^        restart:.*$/        restart: "no"/' \
                             -e "/^\([[:space:]]*\)- [0-9]\{1,3\}\(\.[0-9]\{1,3\}\)\{3\}$/d" \
                             -e "s/dns:/network_mode: \"container:${PROXY_APP_NAME}-${install_count}\"/" \
                             -e "/hostname:/d" \
@@ -342,7 +367,6 @@ install_proxy_instance() {
                             -e "s#\(\$DATA_DIR/\)$app_name\(-[^:/]*\)\?:#\1$new_app_name:#" \
                             "$compose_file"
                     else
-                        # For already-numbered apps, just update the number
                         new_app_name="${app_name}-${install_count}"
                         $SED -i \
                             -e "s/^\([[:space:]]*\)${app_name}\(-[0-9][0-9]*\)\?:[[:space:]]*/\1${new_app_name}:/" \
@@ -354,7 +378,6 @@ install_proxy_instance() {
                 fi
             done
 
-            # Update app config file UUID
             update_app_uuid "$name" "$proxy_entry_pointer"
         done
 
@@ -371,13 +394,40 @@ install_proxy_instance() {
 
         echo
         set_host_suffix "-${install_count}"
-        $CONTAINER_ALIAS container prune -f --filter "label=$IGM_PROXY_PROJECT_LABEL" > /dev/null 2>&1
-        $CONTAINER_COMPOSE -p proxy-app-${install_count} $LOADED_ENV_FILES --profile ENABLED -f $TUNNEL_COMPOSE_FILE $COMPOSE_FILES up --force-recreate -d &
+        $CONTAINER_ALIAS container prune -f --filter "label=com.docker.compose.project=proxy-app-${install_count}" > /dev/null 2>&1
+        $CONTAINER_COMPOSE -p proxy-app-${install_count} $LOADED_ENV_FILES --profile ENABLED -f $TUNNEL_COMPOSE_FILE up --force-recreate -d &
         docker_bg_pid=$!
-        wait $docker_bg_pid
+        if ! wait "$docker_bg_pid"; then
+            docker_bg_pid=""
+            install_failed=true
+            break
+        fi
         docker_bg_pid=""
 
-        # Wait for containers to be ready before next proxy batch
+        if ! proxy_guard_secure_owner "$new_proxy_name"; then
+            install_failed=true
+            break
+        fi
+        if ! proxy_wait_tunnel "$new_proxy_name" || ! proxy_exit_probe "$new_proxy_name"; then
+            printf 'Proxy set %s refused: tunnel health or exit check failed.\n' "$install_count" >&2
+            install_failed=true
+            break
+        fi
+        if proxy_caps_blocked "$install_count"; then
+            printf 'Proxy set %s refused: traffic cap already reached.\n' "$install_count" >&2
+            install_failed=true
+            break
+        fi
+
+        $CONTAINER_COMPOSE -p proxy-app-${install_count} $LOADED_ENV_FILES --profile ENABLED -f $TUNNEL_COMPOSE_FILE $COMPOSE_FILES up -d &
+        docker_bg_pid=$!
+        if ! wait "$docker_bg_pid"; then
+            docker_bg_pid=""
+            install_failed=true
+            break
+        fi
+        docker_bg_pid=""
+
         if [ "$ACTIVE_PROXIES" -gt 1 ] && [ "$install_count" -lt "$ACTIVE_PROXIES" ]; then
             __wait_for_proxy_containers "$install_count"
         fi
@@ -387,7 +437,7 @@ install_proxy_instance() {
         echo
     done < "$PROXY_FILE"
 
-    $WATCHTOWER deploy
+    [ "$install_failed" = true ] || run_watchtower deploy
     set_host_suffix
 
     for compose_file in $COMPOSE_FILES; do
@@ -403,11 +453,20 @@ install_proxy_instance() {
 
     trap - INT TERM HUP
 
+    if [ "$install_failed" = true ]; then
+        printf 'Proxy set %s failed to start.\n' "$install_count" >&2
+        return 1
+    fi
+
     echo "Proxy application install complete."
     printf "\nPress Enter to continue..."; read -r _
 }
 
 remove_proxy_instance() {
+    proxy_lifecycle_run _remove_proxy_instance "$@"
+}
+
+_remove_proxy_instance() {
     _has_proxy=$($CONTAINER_ALIAS ps -a -q -f "label=project=proxy" | head -n 1)
     if [ -z "$_has_proxy" ]; then
         display_banner
@@ -466,7 +525,7 @@ remove_proxy_instance() {
         echo
     done < "$PROXY_FILE"
 
-    $WATCHTOWER sync
+    run_watchtower sync
     $CONTAINER_ALIAS volume prune -f --filter "label=$IGM_PROXY_PROJECT_LABEL" > /dev/null 2>&1
     strip_port_mapping
     rm -rf $PROXY_FOLDER_ACTIVE
@@ -504,10 +563,9 @@ check_proxy_file() {
     fi
 }
 
-# Main script
 display_banner
 check_proxy_file
-retrieve_app_data
+retrieve_app_data "$1" || exit 1
 
 case "$1" in
     install) install_proxy_instance ;;

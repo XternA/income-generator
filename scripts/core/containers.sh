@@ -15,6 +15,11 @@ CORE_has_containers() {
     fi
 }
 
+CORE_standard_application_ids() {
+    _rows=$("$CONTAINER_ALIAS" ps "$@" --no-trunc -f "label=$IGM_PROJECT_LABEL" --format '{{.ID}} {{.Label "role"}}') || return 1
+    printf '%s\n' "$_rows" | awk 'NF && $2 != "infra" {print $1}'
+}
+
 CORE_ensure_data_dir() {
     _name="$1"
     [ -z "$_name" ] && return 0
@@ -177,7 +182,7 @@ CORE_expand_containers_by_base() {
         printf '%s' "$*"
         return
     fi
-    all_names=$($CONTAINER_ALIAS ps -a --format '{{.Names}}' 2>/dev/null)
+    all_names=$($CONTAINER_ALIAS ps -a --format '{{.Names}}' 2>/dev/null) || return $?
     for name in "$@"; do
         case "$mode" in
             all)
@@ -196,4 +201,5 @@ CORE_expand_containers_by_base() {
                 ;;
         esac
     done
+    return 0
 }
