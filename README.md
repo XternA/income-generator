@@ -91,7 +91,7 @@ App registration can be done via IGM's TUI, CLI or Web UI interface.
 | **[EarnApp](https://tinyurl.com/nhc97kh6)**         | :white_check_mark: | :x:                | 15        | 1         | PayPal |
 | **[Honeygain](https://tinyurl.com/4pz24raa)**       | :white_check_mark: | :x:                | 10        | 1         | PayPal, Crypto |
 | **[Peer2Profit](https://tinyurl.com/3besa7wy)**     | :white_check_mark: | :white_check_mark: | Unlimited | Unlimited | Crypto |
-| **[Traffmonetizer](https://tinyurl.com/4n9d4r54)**  | :white_check_mark: | :white_check_mark: | Unlimited | Unlimited | Crypto |
+| **[Traffmonetizer](https://tinyurl.com/yspay8n7)**  | :white_check_mark: | :white_check_mark: | Unlimited | Unlimited | Crypto |
 | **[Pawns](https://tinyurl.com/3m25k4av)**           | :white_check_mark: | :x:                | Unlimited | 1         | PayPal, Crypto |
 | **[Repocket](https://tinyurl.com/3w6ekwyx)**        | :white_check_mark: | :white_check_mark: | Unlimited | 2         | PayPal, Wise |
 | **[Packetstream](https://tinyurl.com/22wccert)**    | :white_check_mark: | :x:                | Unlimited | 1         | PayPal |

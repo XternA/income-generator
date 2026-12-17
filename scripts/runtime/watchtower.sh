@@ -72,14 +72,128 @@ handle_legacy() {
     fi
 }
 
+cached_image() {
+    _actual=$("$CONTAINER_ALIAS" image inspect -f '{{.Os}}/{{.Architecture}}{{if .Variant}}/{{.Variant}}{{end}}' "$1" 2>/dev/null) || return 1
+    case "$_actual" in "$2"|"$2"/*) return 0 ;; *) return 1 ;; esac
+}
+
+prepare_image() {
+    _image=$(printf '%s\n' "$_config" | jq -ers --arg name "$1" '
+        select(length == 1) | .[0].services[$name].image | strings | select(length > 0)') || return 1
+    _platform=$(printf '%s\n' "$_config" | jq -er --arg name "$1" '.services[$name].platform // "" | strings') || return 1
+    set -- "$_image"
+    if [ -n "$_platform" ]; then
+        set -- --platform "$_platform" "$_image"
+    else
+        _platform=$("$CONTAINER_ALIAS" version --format '{{.Server.Os}}/{{.Server.Arch}}') || return 1
+    fi
+    [ -n "$_platform" ] || return 1
+    cached_image "$_image" "$_platform" && return 0
+    _limit=$(command -v timeout || command -v gtimeout) || return 1
+    "$_limit" -k 5 60 "$CONTAINER_ALIAS" pull "$@" >/dev/null || return 1
+    cached_image "$_image" "$_platform"
+}
+
 recreate_watchtower() {
-    handle_legacy rm -f || return 1
-    watchtower_compose up --force-recreate -d $WATCHTOWER_SERVICES
+    if [ -n "$old_updater$old_guard" ]; then
+        _config=$(watchtower_compose config --format json) || return 1
+        for _service in $WATCHTOWER_SERVICES; do
+            prepare_image "$_service" || return 1
+        done
+        handle_legacy rm -f || return 1
+        set -- --pull never
+    fi
+    watchtower_compose up --force-recreate -d "$@" $WATCHTOWER_SERVICES
 }
 
 install_watchtower() {
     watchtower_compose pull $WATCHTOWER_SERVICES || return 1
     recreate_watchtower
+}
+
+sockguard_state() {
+    _guard_config=$("$CONTAINER_ALIAS" inspect -f '{{json .Config}}' "$1") || return 1
+    printf '%s\n' "$_guard_config" | jq -ers --arg image "$_guard_image" --arg prefix "$_grant_key=" '
+        select(length == 1) | .[0]
+        | select(.Image | strings | length > 0)
+        | (.Env | arrays | select(length > 0) | map(select(startswith($prefix)))) as $grants
+        | select($grants | length <= 1)
+        | if .Image == $image and ($grants | length == 0) then "current" else "stale" end'
+}
+
+verify_sockguard_repair() {
+    find_updater sockguard-igm && [ -n "$managed_id" ] && [ -z "$legacy_id" ] || return 1
+    [ "$(sockguard_state "$managed_id")" = current ] || return 1
+    _running=$("$CONTAINER_ALIAS" inspect -f '{{.State.Running}}' "$managed_id") || return 1
+    [ "$_running" = true ]
+}
+
+ensure_sockguard() {
+    [ "$WATCHTOWER_MODE" = on ] || return 0
+    _grant_key=SOCKGUARD_REQUEST_BODY_CONTAINER_CREATE_ALLOWED_BIND_MOUNTS
+    _config=$(watchtower_compose config --format json) || return 1
+    _guard_image=$(printf '%s\n' "$_config" | jq -ers --arg key "$_grant_key" '
+        select(length == 1) | .[0].services["sockguard-igm"]
+        | select(.environment | objects | length > 0 and (has($key) | not))
+        | .image | strings | select(length > 0)') || return 1
+    _endpoint=$(printf '%s\n' "$_config" | jq -er '.services["watchtower-igm"].environment.DOCKER_HOST | strings | select(startswith("tcp://"))') || return 1
+    _env=$("$CONTAINER_ALIAS" inspect -f '{{json .Config.Env}}' "$updater_id") || return 1
+    _current=$(printf '%s\n' "$_env" | jq -ers '
+        select(length == 1) | .[0] | arrays | map(select(startswith("DOCKER_HOST=")))
+        | select(length == 1) | .[0] | ltrimstr("DOCKER_HOST=")') || return 1
+    if [ "$1" = reconcile ] && [ "$_current" = unix:///var/run/docker.sock ]; then return 0; fi
+    if [ "$_current" != "$_endpoint" ]; then
+        echo 'Watchtower is not configured for the managed Sockguard endpoint.' >&2
+        return 1
+    fi
+    if [ -n "$guard_id" ]; then
+        _state=$(sockguard_state "$guard_id") || return 1
+        if [ "$_state" = current ]; then
+            [ "$1" = start ] && return 0
+            _running=$("$CONTAINER_ALIAS" inspect -f '{{.State.Running}}' "$guard_id") || return 1
+            [ "$_running" = true ] && return 0
+            _running=$("$CONTAINER_ALIAS" inspect -f '{{.State.Running}}' "$updater_id") || return 1
+            [ "$_running" = false ] && return 0
+            echo 'Watchtower is running without Sockguard. Start the guarded updater.' >&2
+            return 1
+        fi
+        if [ "$1" = reconcile ]; then
+            prepare_image sockguard-igm || return 1
+            _pair="$updater_id:$guard_id"
+            setup_watchtower on || return 1
+            [ "$updater_id:$guard_id" = "$_pair" ] && [ -z "$old_updater$old_guard" ] || return 1
+            running_pair || return 1
+            set -- --pull never
+        else
+            set --
+        fi
+        watchtower_compose up --force-recreate --no-deps -d "$@" sockguard-igm || return 1
+    else
+        watchtower_compose up --no-recreate --no-deps -d sockguard-igm || return 1
+    fi
+
+    verify_sockguard_repair || {
+        echo 'Could not verify the running Sockguard image and bind policy.' >&2
+        return 1
+    }
+}
+
+running_pair() {
+    for _id in "$updater_id" "$guard_id"; do
+        _status=$("$CONTAINER_ALIAS" inspect -f '{{.State.Status}}' "$_id") || return 1
+        case "$_status" in
+            running) ;;
+            created|paused|restarting|removing|exited|dead) return 2 ;;
+            *) return 1 ;;
+        esac
+    done
+    return 0
+}
+
+reconcile_watchtower() {
+    [ -n "$updater_id" ] && [ -n "$guard_id" ] && [ -z "$old_updater$old_guard" ] || return 0
+    running_pair || { [ "$?" = 2 ] && return 0; return 1; }
+    ensure_sockguard reconcile
 }
 
 remove_retired_network() {
@@ -99,6 +213,8 @@ sync_watchtower_state() {
     if [ -n "$app_ids$proxy_ids" ]; then
         if [ -z "$updater_id" ] || [ -n "$old_updater$old_guard" ]; then
             recreate_watchtower
+        else
+            ensure_sockguard sync
         fi
     elif [ -n "$updater_id" ]; then
         "$CONTAINER_ALIAS" rm -f "$updater_id" >/dev/null
@@ -126,7 +242,7 @@ case "$1" in
                 recreate_watchtower
             fi
         else
-            watchtower_compose start $WATCHTOWER_SERVICES
+            ensure_sockguard start && watchtower_compose start $WATCHTOWER_SERVICES
         fi
         ;;
     stop) handle_legacy stop && watchtower_compose stop $WATCHTOWER_SERVICES ;;
@@ -138,6 +254,7 @@ case "$1" in
         fi
         remove_retired_network
         ;;
+    reconcile) reconcile_watchtower ;;
     sync) sync_watchtower_state ;;
     *) exit 1 ;;
 esac

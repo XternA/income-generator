@@ -7,6 +7,17 @@ if [ "${1:-}" = proxy ]; then
     esac
 fi
 
+if [ "${1:-}" = update ] && [ "${2:-}" != --force ]; then
+    shift
+    sh scripts/check-tool-update.sh --update "$@"
+    _urc=$?
+    if [ "$_urc" -eq 0 ]; then
+        . scripts/shared-component.sh
+        $APP_SELECTION --import
+    fi
+    exit "$_urc"
+fi
+
 . scripts/banner.sh
 . scripts/shared-component.sh
 . scripts/core/system.sh
@@ -134,26 +145,28 @@ run_updater() {
     display_banner
     _urc=0
     case "$1" in
-        --cli)
-            $UPDATE_CHECKER --update; _urc=$?
-            ;;
         --force)
             $UPDATE_CHECKER --force; _urc=$?
+            $APP_SELECTION --import
             ;;
         *)
-            $UPDATE_CHECKER --update --tui; _urc=$?
+            case "${IGM_UPDATE_BIN:-}" in
+                /*) "$IGM_UPDATE_BIN" update; _urc=$? ;;
+                *)
+                    $UPDATE_CHECKER --update; _urc=$?
+                    $APP_SELECTION --import
+                    ;;
+            esac
             unset NEW_UPDATE
             ;;
     esac
-    $APP_SELECTION --import
     printf "\nPress Enter to continue..."; read -r _
     return $_urc
 }
 
 manage_tool() {
-    options="(1-6)"
-
     while true; do
+        options="(1-7)"
         display_banner
         echo "1. Backup & restore config"
         echo "2. Manage application state"
@@ -161,6 +174,7 @@ manage_tool() {
         echo "4. Reset all back to default"
         echo "5. Check and get update"
         echo "6. Change editor tool"
+        echo "7. Network Isolation"
         echo "0. Return to Main Menu"
         printf "\nSelect an option $options: "; read -r option
 
@@ -254,6 +268,7 @@ manage_tool() {
                 display_banner
                 set_editor
                 ;;
+            7) guard_menu ;;
             0)
                 break  # Return to the main menu
                 ;;
@@ -295,7 +310,7 @@ guard_menu() {
         echo
         echo "1. Enable isolation"
         echo "2. Disable isolation"
-        echo "0. Return to Main Menu"
+        echo "0. Return to Manage Tool"
         printf "\nSelect an option (0-2): "; read -r _guard_choice
         case "$_guard_choice" in
             1) guard_locked guard_enable >/dev/null 2>&1 && printf "\nIsolation enabled.\n" || printf "\nCould not enable isolation. Run igm guard on for diagnostics.\n" ;;
@@ -310,9 +325,8 @@ guard_menu() {
 main_menu() {
     NEW_UPDATE=$($UPDATE_CHECKER)
 
-    options="(1-10)"
-
     while true; do
+        options="(1-9)"
         display_banner --noline
         stats
         [ -n "$NEW_UPDATE" ] && printf "$NEW_UPDATE\n"
@@ -326,7 +340,6 @@ main_menu() {
         echo "7. Manage Runtime"
         echo "8. Change Resource Limits"
         echo "9. Manage Tool"
-        echo "10. Network Isolation"
         echo "0. Quit"
         printf "\nSelect an option $options: "; read -r choice
 
@@ -341,7 +354,6 @@ main_menu() {
             7) runtime_menu ;;
             8) option_8 ;;
             9) manage_tool ;;
-            10) guard_menu ;;
             *)
                 printf "\nInvalid option. Please select a valid option $options.\n"
                 printf "\nPress Enter to continue..."; read -r input
@@ -353,7 +365,7 @@ main_menu() {
 
 SYS_INFO="Hostname:         $CORE_HOSTNAME
 Platform:         $CORE_OS_DISPLAY ($CORE_OS_ID)
-Distro Ver:       $CORE_OS_CODENAME $CORE_OS_DISTRO_VERSION
+Distro Ver:       ${CORE_OS_CODENAME:+$CORE_OS_CODENAME }$CORE_OS_DISTRO_VERSION
 Architecture:     $CORE_OS_ARCH ($CORE_DOCKER_DISPLAY_ARCH)"
 __CACHED_LIMIT=""
 get_stats
@@ -424,12 +436,17 @@ case "$1" in
         shift
         if [ "${1:-}" = "--proxy" ] && [ "$#" -eq 1 ]; then
             start_proxy_applications
+            _start_rc=$?
         elif [ "$#" -gt 0 ]; then
             start_application_group "$@"
+            _start_rc=$?
         else
             start_applications
-            clear_screen
+            _start_rc=$?
+            [ "$_start_rc" -ne 0 ] || clear_screen
         fi
+        $POST_OPS
+        exit "$_start_rc"
         ;;
     stop)
         shift
@@ -445,6 +462,9 @@ case "$1" in
     restart)
         shift
         restart_application_group "$@"
+        _restart_rc=$?
+        $POST_OPS
+        exit "$_restart_rc"
         ;;
     remove)
         shift
@@ -479,7 +499,12 @@ case "$1" in
         else
             install_single_application
         fi
-        clear_screen
+        _install_rc=$?
+        if [ "$_install_rc" -eq 0 ]; then
+            clear_screen
+        fi
+        $POST_OPS
+        exit "$_install_rc"
         ;;
     uninstall)
         if [ -n "$2" ]; then
@@ -533,10 +558,7 @@ case "$1" in
         clear_screen
         ;;
     update)
-        case "$2" in
-            --force) run_updater --force; _urc=$? ;;
-            *) run_updater --cli; _urc=$? ;;
-        esac
+        run_updater --force; _urc=$?
         clear_screen
         $POST_OPS
         exit $_urc

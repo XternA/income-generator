@@ -319,6 +319,13 @@ reinstall_applications() {
     done
 }
 
+start_standard_apps() {
+    guard_bulk_start || return 1
+    _ids=$(CORE_standard_application_ids -a) || return 1
+    [ -n "$_ids" ] || return 0
+    guard_with_start_network "$_ids" $CONTAINER_COMPOSE $LOADED_ENV_FILES --profile ENABLED --profile DISABLED $APP_COMPOSE_FILES start
+}
+
 start_applications() {
     display_banner
     [ ! "$HAS_CONTAINER_RUNTIME" ] && print_no_runtime && return
@@ -331,15 +338,14 @@ start_applications() {
         return
     fi
 
-    if ! guard_bulk_start; then
-        printf "Network isolation could not be applied. Refusing to start applications.\n"
+    printf "Starting applications...\n\n"
+    if ! proxy_lifecycle_run start_standard_apps; then
+        printf "Could not start applications. Check network isolation and container state.\n"
         printf "Run 'igm guard status' for details.\n"
         printf "\nPress Enter to continue..."; read -r _
         return 1
     fi
 
-    printf "Starting applications...\n\n"
-    $CONTAINER_COMPOSE $LOADED_ENV_FILES --profile ENABLED --profile DISABLED $APP_COMPOSE_FILES start || return 1
     guard_gate_containers || true
     run_watchtower start "$(guard_mode)" || return 1
     printf "\nAll installed applications started.\n"
@@ -353,8 +359,7 @@ start_applications_noninteractive() {
     has_apps=$(CORE_standard_application_ids -a) || return 1
     [ -z "$has_apps" ] && return 0
 
-    guard_bulk_start || return 1
-    $CONTAINER_COMPOSE $LOADED_ENV_FILES --profile ENABLED --profile DISABLED $APP_COMPOSE_FILES start || return 1
+    proxy_lifecycle_run start_standard_apps || return 1
     guard_gate_containers || return 1
     run_watchtower start "$(guard_mode)"
 }
@@ -436,7 +441,11 @@ _start_application() {
     if [ "$#" = 3 ] && [ "$1" = "$3" ]; then
         proxy_guard_prepare_owner "$3" || return 1
     fi
-    result=$(CORE_start_container "$1") && [ "$result" = "$1" ] || {
+    if [ "$#" = 1 ]; then
+        result=$(guard_with_start_network "$1" CORE_start_container "$1")
+    else
+        result=$(CORE_start_container "$1")
+    fi && [ "$result" = "$1" ] || {
         printf 'Failed to start application %s\n%s\n' "$_target" "$result" >&2
         return 1
     }
@@ -569,7 +578,7 @@ start_verified_apps() {
     ensure_tun2socks_for_apps "$@" || return 1
     while IFS=' ' read -r _name _binding; do
         [ -n "$_name" ] || continue
-        proxy_lifecycle_run _start_application "$_name" "$_binding" || return 1
+        proxy_lifecycle_run _start_application "$_name" "$_binding" </dev/null || return 1
     done <<EOF
 $_start_plan
 EOF
@@ -655,6 +664,13 @@ _stop_application_group() {
 }
 
 restart_ordinary_batch() {
+    guard_ensure_ready || return 1
+    _ids=
+    for _pair do _ids="$_ids ${_pair##*:}"; done
+    guard_with_start_network "$_ids" restart_prepared_batch "$@"
+}
+
+restart_prepared_batch() {
     _pids=
     for _pair do
         (
@@ -727,7 +743,7 @@ $name $_binding"
     done
     while IFS=' ' read -r name _binding; do
         [ -n "$name" ] || continue
-        restart_proxy_app "$name" "$_binding" || return 1
+        restart_proxy_app "$name" "$_binding" </dev/null || return 1
     done <<EOF
 $_tunnels
 $_members
@@ -935,6 +951,13 @@ ensure_all_apps_data_dirs() {
     done
 }
 
+sync_installed_app_watchtower() {
+    run_watchtower sync || {
+        printf 'Automatic update setup failed. %s may already be running.\n' "$1" >&2
+        return 1
+    }
+}
+
 install_single_application() {
     display_banner
     [ ! "$HAS_CONTAINER_RUNTIME" ] && print_no_runtime && return
@@ -1033,7 +1056,10 @@ install_single_application() {
                 fi
 
                 if [ "$_install_ok" = 1 ]; then
-                    run_watchtower sync
+                    if ! sync_installed_app_watchtower "$app_name"; then
+                        printf "\nPress Enter to continue..."; read -r _
+                        return 1
+                    fi
 
                     printf "\n${GREEN}✓ $app_name installed successfully!${NC}\n"
                     printf "\nInstall another application? (Y/N): "; read -r user_input
@@ -1088,7 +1114,7 @@ install_app_noninteractive() {
     $CONTAINER_COMPOSE $SYSTEM_ENV_FILES --env-file "$ENV_FILE" $APP_COMPOSE_FILES up --force-recreate -d "$selected_app" || return 5
     guard_gate_containers || return 5
 
-    run_watchtower sync
+    sync_installed_app_watchtower "$_install_target" || return 7
     return 0
 }
 

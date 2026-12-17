@@ -24,7 +24,12 @@ CORE_get_current_version() {
 }
 
 CORE_get_latest_version() {
-    CORE_LATEST_VERSION=$(curl -s --connect-timeout 3 --max-time 3 "$CORE_GITHUB_API_URL/releases/latest" 2>/dev/null | jq -r '.tag_name' 2>/dev/null)
+    CORE_LATEST_VERSION=$(
+        _release_json=$(curl -fsS --connect-timeout 3 --max-time 3 "$CORE_GITHUB_API_URL/releases/latest" 2>/dev/null) || exit 1
+        printf '%s\n' "$_release_json" |
+            jq -er '.tag_name | strings | select(test("^v?[0-9]+[.][0-9]+[.][0-9]+(-[A-Za-z0-9.-]+)?$"))' 2>/dev/null
+    ) || return 1
+    [ -n "$CORE_LATEST_VERSION" ]
 }
 
 CORE_is_update_available() {

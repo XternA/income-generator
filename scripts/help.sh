@@ -44,6 +44,10 @@ Usage: igm ${RED}|${NC} igm [option] ${RED}|${NC} igm [option] [arg]
   igm proxy id                                   Show active applications with multi-UUIDs and instructions.
   igm proxy limit                                Configure proxy application install limit.
 
+[${BLUE}Network Isolation${NC}]
+  igm guard                                      Show the current isolation status.
+  igm guard           on|off                     Turn application network isolation on or off.
+
 [${BLUE}IP Quality${NC}]
   igm ip                                         Analyse IP quality for real IP and all active proxies.
 

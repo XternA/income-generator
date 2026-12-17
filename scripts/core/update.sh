@@ -1,13 +1,24 @@
 #!/bin/sh
 
+CORE_fetch_update() {
+    _update_ref="refs/igm/update/$$"
+    git fetch --no-tags --depth=1 origin "refs/tags/$1:$_update_ref" --quiet || return 1
+    CORE_UPDATE_REF=$(git rev-parse --verify "$_update_ref") || return 1
+    git update-ref -d "$_update_ref" "$CORE_UPDATE_REF" && CORE_UPDATE_COMMIT=$(git rev-parse --verify "$CORE_UPDATE_REF^{commit}")
+}
+
 CORE_apply_update() {
     _target="$1"
     _rc=0
 
     if [ -n "$_target" ]; then
-        git fetch --depth=1 origin "+refs/tags/$_target:refs/tags/$_target" --force --quiet 2>/dev/null \
-            && git reset --hard "$_target" --quiet 2>/dev/null
-        _rc=$?
+        git diff --cached --quiet 2>/dev/null
+        _staged=$?
+        _head=$(git rev-parse --verify HEAD 2>/dev/null) || return 1
+        [ "$_head" = "$2" ] || return 2
+        [ "$_staged" -eq 0 ] || return 1
+        git reset --hard --quiet "$CORE_UPDATE_COMMIT" &&
+            git update-ref "refs/tags/$_target" "$CORE_UPDATE_REF" || return 1
     else
         git fetch --quiet 2>/dev/null && git reset --hard --quiet 2>/dev/null
         _rc=$?
@@ -21,13 +32,6 @@ CORE_apply_update() {
             fi
             _rc=$?
         fi
-    fi
-
-    if [ "$_rc" -eq 0 ] && [ -f "$ROOT_DIR/scripts/runtime/guard/guard-cli.sh" ]; then
-        (
-            cd "$ROOT_DIR" || exit 0
-            IGM_HOME="$IGM_HOME" sh scripts/runtime/guard/guard-cli.sh reapply
-        ) || printf 'igm guard: rules reapply deferred (run igm guard apply)\n' >&2
     fi
 
     return "$_rc"

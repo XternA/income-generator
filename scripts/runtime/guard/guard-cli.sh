@@ -5,13 +5,22 @@
 . scripts/runtime/guard/guard.sh
 . scripts/runtime/guard/guard-lock.sh
 
-guard_reapply() {
+guard_reapply_rules() {
     [ "$(guard_mode)" = on ] || return 0
     _persisted_mode=$(guard_state_get mode) || _persisted_mode=
     guard_apply_checked || return 1
     if [ "$_persisted_mode" = on ] && [ "$(guard_boot_status)" = none ]; then
         guard_boot_install
     fi
+}
+
+guard_reapply() {
+    _rules_rc=0
+    guard_reapply_rules || _rules_rc=$?
+    if [ -n "${HAS_CONTAINER_RUNTIME:-}" ]; then
+        run_watchtower reconcile on || printf 'igm: Sockguard repair deferred. Check Docker and image availability, then retry with sh scripts/runtime/guard/guard-cli.sh reapply from the IGM directory.\n' >&2
+    fi
+    return "$_rules_rc"
 }
 
 case "${1:-status}" in

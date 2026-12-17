@@ -81,11 +81,12 @@ previous=$(printf '%s\n' "$original" | jq -er '.Image') || fail 'no previous ima
 full_id "${previous#sha256:}" && [ "$previous" != "${previous#sha256:}" ] || fail 'invalid previous image'
 
 matches() {
-    jq -e --argjson model "$model" --arg net "$IGM_GUARD_BRIDGE" --arg img "$1" --arg run "$2" '
-        .Image == $img and .Name == ("/"+$model.name) and (.State.Running|tostring) == $run and
-        .HostConfig.RestartPolicy.Name == "no" and .HostConfig.NetworkMode == $net and
-        (.NetworkSettings.Networks|keys) == [$net] and (.Mounts|length) == 1 and
-        (.Mounts[0] | .Type == "bind" and .Source == $model.source and .Destination == $model.target and .RW == true)' >/dev/null
+    jq -se --argjson model "$model" --arg net "$IGM_GUARD_BRIDGE" --arg img "$1" --arg run "$2" '
+        length == 1 and (.[0] |
+            .Image == $img and .Name == ("/"+$model.name) and (.State.Running|tostring) == $run and
+            .HostConfig.RestartPolicy.Name == "no" and .HostConfig.NetworkMode == $net and
+            (.NetworkSettings.Networks|keys) == [$net] and (.Mounts|length) == 1 and
+            (.Mounts[0] | .Type == "bind" and .Source == $model.source and .Destination == $model.target and .RW == true))' >/dev/null
 }
 printf '%s\n' "$original" | matches "$previous" true || fail 'original mount or isolation differs from Compose'
 unset original
