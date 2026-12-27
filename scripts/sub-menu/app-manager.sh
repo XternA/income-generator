@@ -323,6 +323,7 @@ reinstall_applications() {
 
 start_standard_apps() {
     guard_bulk_start || return 1
+    repair_redacted_containers || return 1
     _ids=$(CORE_standard_application_ids -a) || return 1
     [ -n "$_ids" ] || return 0
     guard_with_start_network "$_ids" $CONTAINER_COMPOSE $LOADED_ENV_FILES --profile ENABLED --profile DISABLED $APP_COMPOSE_FILES start
@@ -404,6 +405,7 @@ EOF
 }
 
 start_application() {
+    repair_redacted_container "$1" || return 1
     proxy_lifecycle_run _start_application "$1"
 }
 
@@ -550,11 +552,59 @@ _remove_application() {
     fi
 }
 
+container_is_redacted() {
+    _log_config=$("$CONTAINER_ALIAS" inspect -f '{{json .HostConfig.LogConfig.Config}}' "$1" 2>/dev/null) || return 1
+    case "$_log_config" in *'<redacted>'*) return 0 ;; *) return 1 ;; esac
+}
+
+repair_redacted_container() {
+    _running=$("$CONTAINER_ALIAS" inspect -f '{{.State.Running}}' "$1" 2>/dev/null) || return 0
+    [ "$_running" = false ] || return 0
+    container_is_redacted "$1" || return 0
+    _id=$("$CONTAINER_ALIAS" inspect -f '{{.Id}}' "$1" 2>/dev/null) || return 1
+    _name=$("$CONTAINER_ALIAS" inspect -f '{{.Name}}' "$_id" 2>/dev/null) || return 1
+    _name=${_name#/}
+    _project=$("$CONTAINER_ALIAS" inspect -f '{{index .Config.Labels "com.docker.compose.project"}}' "$_id" 2>/dev/null) || return 1
+    _workdir=$("$CONTAINER_ALIAS" inspect -f '{{index .Config.Labels "com.docker.compose.project.working_dir"}}' "$_id" 2>/dev/null) || return 1
+    _files=$("$CONTAINER_ALIAS" inspect -f '{{index .Config.Labels "com.docker.compose.project.config_files"}}' "$_id" 2>/dev/null) || return 1
+    _envfiles=$("$CONTAINER_ALIAS" inspect -f '{{index .Config.Labels "com.docker.compose.project.environment_file"}}' "$_id" 2>/dev/null) || return 1
+    _service=$("$CONTAINER_ALIAS" inspect -f '{{index .Config.Labels "com.docker.compose.service"}}' "$_id" 2>/dev/null) || return 1
+    if [ -z "$_project" ] || [ -z "$_service" ] || [ -z "$_files" ]; then
+        printf 'Cannot repair application %s automatically; reinstall it.\n' "$_name" >&2
+        return 1
+    fi
+    set -- -p "$_project"
+    [ -z "$_workdir" ] || set -- "$@" --project-directory "$_workdir"
+    _old_ifs=$IFS
+    IFS=,
+    set -f
+    for _file in $_files; do
+        [ -f "$_file" ] && set -- "$@" -f "$_file"
+    done
+    for _file in $_envfiles; do
+        [ -f "$_file" ] && set -- "$@" --env-file "$_file"
+    done
+    set +f
+    IFS=$_old_ifs
+    if ! $CONTAINER_COMPOSE "$@" --profile '*' up --no-start --no-deps --force-recreate "$_service" >/dev/null; then
+        printf 'Could not repair application %s automatically; reinstall it.\n' "$_name" >&2
+        return 1
+    fi
+}
+
+repair_redacted_containers() {
+    _ids=$(CORE_standard_application_ids -a) || return 1
+    for _id in $_ids; do
+        repair_redacted_container "$_id" || return 1
+    done
+}
+
 ensure_tun2socks_for_apps() {
     _owners=
     _start_plan=
     _exit_proofs=
     for _target in "$@"; do
+        repair_redacted_container "$_target" || return 1
         _binding=$(app_start_binding "$_target") || { printf 'Cannot verify network ownership for %s.\n' "$_target" >&2; return 1; }
         set -- $_binding
         if [ "$#" = 3 ]; then
