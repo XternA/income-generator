@@ -15,6 +15,8 @@ guard_maintenance() {
         sh scripts/runtime/guard/guard-myst-update.sh recover || return 1
     fi
     guard_reconcile || return 1
+    sh scripts/runtime/watchtower.sh reconcile on >/dev/null 2>&1 || \
+        printf 'igm guard: Sockguard repair deferred.\n' >&2
     interval=$(sh scripts/runtime/watchtower.sh interval on) || return 1
     case "$interval" in '') return 0 ;; 0*|*[!0-9]*|??????????*) return 1 ;; esac
     now=$(date +%s) || return 1

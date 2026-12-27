@@ -113,12 +113,17 @@ install_watchtower() {
 
 sockguard_state() {
     _guard_config=$("$CONTAINER_ALIAS" inspect -f '{{json .Config}}' "$1") || return 1
-    printf '%s\n' "$_guard_config" | jq -ers --arg image "$_guard_image" --arg prefix "$_grant_key=" '
+    printf '%s\n' "$_guard_config" | jq -ers --arg image "$_guard_image" --arg prefix "$_grant_key=" \
+        --arg redaction_key "SOCKGUARD_RESPONSE_REDACT_SENSITIVE_DATA=" \
+        --arg redaction_value "SOCKGUARD_RESPONSE_REDACT_SENSITIVE_DATA=false" '
         select(length == 1) | .[0]
         | select(.Image | strings | length > 0)
-        | (.Env | arrays | select(length > 0) | map(select(startswith($prefix)))) as $grants
+        | (.Env | arrays | select(length > 0)) as $env
+        | ($env | map(select(startswith($prefix)))) as $grants
         | select($grants | length <= 1)
-        | if .Image == $image and ($grants | length == 0) then "current" else "stale" end'
+        | ($env | map(select(startswith($redaction_key)))) as $redactions
+        | select($redactions | length <= 1)
+        | if .Image == $image and ($grants | length == 0) and $redactions == [$redaction_value] then "current" else "stale" end'
 }
 
 verify_sockguard_repair() {
