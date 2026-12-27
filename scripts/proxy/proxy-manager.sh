@@ -11,6 +11,7 @@ BANNER_MODE=proxy
 . scripts/proxy/proxy-caps.sh
 . scripts/proxy/proxy-lifecycle.sh
 unset _proxy_lifecycle_held
+. scripts/validators/app-validator.sh
 . scripts/proxy/proxy-caps-service.sh
 
 PROXY_APP_NAME="tun2socks"
@@ -103,6 +104,31 @@ set_host_suffix() {
     else
         echo "DEVICE_ID=${HOSTNAME}${suffix}" >> "$ENV_SYSTEM_FILE"
     fi
+}
+
+ensure_proxy_app_data_dir() {
+    _app_name="$1"
+    _found=false
+    for _cf in $COMPOSE_FILES; do
+        [ "$_cf" = "-f" ] && continue
+        if grep -Fqs "\$DATA_DIR/${_app_name}:" "$_cf"; then
+            _found=true
+            break
+        fi
+    done
+    [ "$_found" = true ] || return 0
+    _data_dir=$(awk -F= '$1=="DATA_DIR"{v=substr($0,index($0,"=")+1)} END{print v}' "$ENV_SYSTEM_FILE" 2>/dev/null)
+    if [ -z "$_data_dir" ]; then
+        if [ "$OS_IS_DARWIN" = "true" ]; then
+            _data_dir="$HOME/.data"
+        else
+            _data_dir="/data"
+        fi
+    fi
+    _data_dir="${_data_dir%/}"
+    [ -n "$_data_dir" ] || _data_dir="/"
+    [ -d "$_data_dir/$_app_name" ] && return 0
+    mkdir -p "$_data_dir" && mkdir -m 777 "$_data_dir/$_app_name"
 }
 
 __wait_for_proxy_containers() {
@@ -252,6 +278,11 @@ _install_proxy_instance() {
     IGM_PROXY_NETWORK=$(proxy_guard_network) || return 1
     export IGM_PROXY_NETWORK
 
+    (
+        selected_apps=$(printf '%s\n' "$APP_DATA" | awk 'NF { print $1 }') || exit 1
+        validate_app_predeploy "$selected_apps"
+    ) || return 1
+
     > "$ENV_PROXY_FILE"
 
     for compose_file in $COMPOSE_FILES; do
@@ -306,7 +337,7 @@ _install_proxy_instance() {
         display_proxy_info "$proxy_url"
         echo "PROXY_URL=$proxy_url" > "$ENV_PROXY_FILE"
 
-        echo "$APP_DATA" | while read -r name alias is_enabled proxy_uuid; do
+        echo "$APP_DATA" | (while read -r name alias is_enabled proxy_uuid; do
             app_limit=$(get_app_install_limit "$name")
             if [ "$app_limit" != "null" ] && [ "$install_count" -gt "$app_limit" ]; then
                 tmp=$(mktemp)
@@ -325,6 +356,7 @@ _install_proxy_instance() {
             else
                 app_name=$(printf '%s' "$alias" | tr '[:upper:]' '[:lower:]')
             fi
+            new_app_name="${app_name}-${install_count}"
             printf " ${GREEN}->${NC} ${app_name}-${install_count}\n"
 
             for compose_file in $COMPOSE_FILES; do
@@ -354,7 +386,6 @@ _install_proxy_instance() {
                             { print }
                         ' "$compose_file" > tmp && mv tmp "$compose_file"
         
-                        new_app_name="${app_name}-${install_count}"
                         $SED -i \
                             -e "s/project=standard/project=proxy/" \
                             -e 's/^        restart:.*$/        restart: "no"/' \
@@ -367,7 +398,6 @@ _install_proxy_instance() {
                             -e "s#\(\$DATA_DIR/\)$app_name\(-[^:/]*\)\?:#\1$new_app_name:#" \
                             "$compose_file"
                     else
-                        new_app_name="${app_name}-${install_count}"
                         $SED -i \
                             -e "s/^\([[:space:]]*\)${app_name}\(-[0-9][0-9]*\)\?:[[:space:]]*/\1${new_app_name}:/" \
                             -e "s/container_name: ${app_name}\(-[0-9][0-9]*\)\?/container_name: ${new_app_name}/" \
@@ -378,8 +408,12 @@ _install_proxy_instance() {
                 fi
             done
 
+            ensure_proxy_app_data_dir "$new_app_name" || exit 1
             update_app_uuid "$name" "$proxy_entry_pointer"
-        done
+        done; exit 0) || {
+            install_failed=true
+            break
+        }
 
         new_proxy_name="$PROXY_APP_NAME-${install_count}"
         if grep -q "${PROXY_APP_NAME}-[0-9]*:" "$TUNNEL_COMPOSE_FILE"; then
@@ -419,7 +453,7 @@ _install_proxy_instance() {
             break
         fi
 
-        $CONTAINER_COMPOSE -p proxy-app-${install_count} $LOADED_ENV_FILES --profile ENABLED -f $TUNNEL_COMPOSE_FILE $COMPOSE_FILES up -d &
+        IGM_PROXY_INDEX=$install_count $CONTAINER_COMPOSE -p proxy-app-${install_count} $LOADED_ENV_FILES --profile ENABLED -f $TUNNEL_COMPOSE_FILE $COMPOSE_FILES up -d &
         docker_bg_pid=$!
         if ! wait "$docker_bg_pid"; then
             docker_bg_pid=""

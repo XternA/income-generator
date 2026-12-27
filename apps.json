@@ -69,22 +69,6 @@
         "is_enabled": true
     },
     {
-        "name": "REPOCKET",
-        "url": "https://tinyurl.com/3w6ekwyx",
-        "description": " Log in and go to 'Earn Money' > 'Sell Internet' > 'Use this API key with Docker' to obtain API key.",
-        "properties": [
-            "REPOCKET_EMAIL",
-            "REPOCKET_API_KEY"
-        ],
-        "is_enabled": true,
-        "platform_override": {
-            "amd64": [
-                "armv7l",
-                "armv6l"
-            ]
-        }
-    },
-    {
         "name": "PACKETSTREAM",
         "url": "https://tinyurl.com/22wccert",
         "description": " Log in, then go to 'Download' > 'Looking for the Mac or Linux app?'. Look for Linux and docker section and find 'CID=<YOUR_CID>'. That's your CID.",
@@ -134,21 +118,6 @@
         "is_enabled": true
     },
     {
-        "name": "SPEEDSHARE",
-        "url": "https://tinyurl.com/bdddwn9e",
-        "description": " Log into the dashboard and go to 'Devices' to obtain authentication code.",
-        "properties": [
-            "SPEEDSHARE_AUTH_CODE",
-            "#SPEEDSHARE_UUID"
-        ],
-        "uuid_type": 2,
-        "is_enabled": true,
-        "proxy_uuid": {
-            "name_type": "UUID",
-            "description": "Device ID is automatically added. No manual steps required."
-        }
-    },
-    {
         "name": "SPIDE",
         "url": "https://tinyurl.com/y3xtfd9z",
         "description": " After installing app, run ' docker logs spide 2>&1 | grep \"Device Key\" ' outside the tool to obtain device key. Log into dashboard to register device.",
@@ -196,16 +165,6 @@
         "is_enabled": true
     },
     {
-        "name": "GAGANODE",
-        "alias": "GAGA-NODE",
-        "url": "https://tinyurl.com/mr2fb8jf",
-        "description": " Log into Dashboard. Go to 'Mining' > 'Install & Run' to obtain token.",
-        "properties": [
-            "GAGANODE_TOKEN"
-        ],
-        "is_enabled": true
-    },
-    {
         "name": "WIPTER",
         "url": "https://tinyurl.com/mt8rj948",
         "description": " GUI can be accessed in the browser at 'localhost:8000/vnc.html' or '<ip_address_of_instance>:8000/vnc.html' using the VNC password configured.",
@@ -231,15 +190,6 @@
         "is_enabled": true
     },
     {
-        "name": "WIZARDGAIN",
-        "url": "https://tinyurl.com/mw962kkv",
-        "description": null,
-        "properties": [
-            "WIZARDGAIN_EMAIL"
-        ],
-        "is_enabled": true
-    },
-    {
         "name": "ANTGAIN",
         "url": "https://tinyurl.com/usdtrrus",
         "description": " Log into dashboard, then profile tab to obtain API key.",
@@ -254,5 +204,36 @@
             "name_type": "DEVICE_ID",
             "description": "Device ID is automatically added. No manual steps required."
         }
+    },
+    {
+        "name": "IDLEPAY",
+        "url": "https://tinyurl.com/3dnb2hfb",
+        "description": " Open Devices in your dashboard and create an enrollment key.",
+        "properties": [
+            "IDLEPAY_KEY"
+        ],
+        "is_enabled": true
+    },
+    {
+        "name": "URNETWORK",
+        "url": "https://tinyurl.com/yc2ejzb5",
+        "description": " Use your URnetwork account email and password.",
+        "properties": [
+            "URNETWORK_EMAIL",
+            "URNETWORK_PASSWORD"
+        ],
+        "is_enabled": true
+    },
+    {
+        "name": "PROXYBASEMARKETS",
+        "url": "https://tinyurl.com/4we6anj5",
+        "no_registration": true,
+        "description": " Use your recovery phrase to restore a wallet.",
+        "description_ext": " Leave blank on first install to create one.",
+        "predeploy_validator": "proxybase-markets",
+        "properties": [
+            "?PROXYBASE_MASTER_MNEMONIC"
+        ],
+        "is_enabled": true
     }
 ]

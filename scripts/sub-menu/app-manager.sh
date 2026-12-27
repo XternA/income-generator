@@ -4,12 +4,13 @@
 __APP_MANAGER_CACHED=1
 
 . scripts/util/app-import-reader.sh
-. scripts/util/app-credential-validator.sh
+. scripts/validators/app-credentials.sh
 . scripts/core/containers.sh
 . scripts/runtime/guard/guard.sh
 . scripts/proxy/proxy-exit-probe.sh
 . scripts/proxy/proxy-caps.sh
 . scripts/proxy/proxy-lifecycle.sh
+. scripts/validators/app-validator.sh
 unset _proxy_lifecycle_held
 
 LOADED_ENV_FILES="
@@ -133,6 +134,7 @@ deploy_selected_apps() {
         printf "Network isolation could not be applied. Run 'igm guard status' for details.\n" >&2
         return 1
     fi
+    validate_app_predeploy "$_services" || return 1
 
     printf "Pulling latest image...\n\n"
     $CONTAINER_COMPOSE "$@" pull || return 1
@@ -1051,6 +1053,9 @@ install_single_application() {
                 _install_ok=1
                 $CONTAINER_COMPOSE $SYSTEM_ENV_FILES --env-file "$ENV_FILE" $APP_COMPOSE_FILES pull "$selected_app" || _install_ok=0
                 echo
+                if [ "$_install_ok" = 1 ] && ! validate_app_predeploy "$selected_app"; then
+                    _install_ok=0
+                fi
                 if [ "$_install_ok" = 1 ]; then
                     $CONTAINER_COMPOSE $SYSTEM_ENV_FILES --env-file "$ENV_FILE" $APP_COMPOSE_FILES up --force-recreate -d "$selected_app" || _install_ok=0
                 fi
@@ -1107,6 +1112,9 @@ install_app_noninteractive() {
     fi
 
     selected_app=$(install_target_service "$_install_target")
+    if ! validate_app_predeploy "$selected_app"; then
+        return 5
+    fi
     CORE_ensure_data_dir "$selected_app"
     if [ "${IGM_SKIP_PULL:-0}" != "1" ]; then
         $CONTAINER_COMPOSE $SYSTEM_ENV_FILES --env-file "$ENV_FILE" $APP_COMPOSE_FILES pull "$selected_app" || return 5

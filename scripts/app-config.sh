@@ -11,17 +11,18 @@ BANNER_MODE=config
 __reorder_config_file() { CORE_reorder_config_file; }
 
 write_entry() {
+    _encoded_input=$(CORE_env_encode_credential "$input")
     if [ "$is_update" = true ]; then
-        CORE_env_set "$ENV_FILE" "$entry_name" "$input"
+        CORE_env_set "$ENV_FILE" "$entry_name" "$_encoded_input"
     else
         if [ ! -s "$ENV_FILE" ]; then
-            CORE_env_append "$ENV_FILE" "$entry_name" "$input"
+            CORE_env_append "$ENV_FILE" "$entry_name" "$_encoded_input"
         else
             [ "$is_new_app" = true ] && {
                 printf '\n' >> "$ENV_FILE"
                 is_new_app=false
             }
-            CORE_env_append "$ENV_FILE" "$entry_name" "$input"
+            CORE_env_append "$ENV_FILE" "$entry_name" "$_encoded_input"
         fi
     fi
 }
@@ -59,8 +60,23 @@ process_uuid_user_choice() {
     esac
 }
 
+display_app_details() {
+    printf "\n[ ${GREEN}%s${NC} ]\n" "$name"
+    if [ -n "$url" ]; then
+        [ "$OS_IS_DARWIN" = "true" ] && key_modifier="Command" || key_modifier="CTRL"
+        if [ "${no_registration:-}" = true ]; then
+            printf "Go to ${BLUE}%s${NC} ($key_modifier + Click)\n" "$url"
+        else
+            printf "Go to ${BLUE}%s${NC} to register an account. ($key_modifier + Click)\n" "$url"
+        fi
+    fi
+    [ -n "$description" ] && printf "Description: ${YELLOW}%s${NC}\n" "$description"
+    [ -n "$description_ext" ] && printf "${YELLOW}%s${NC}\n" "$description_ext"
+    echo
+}
+
 process_entries() {
-    app_data=$(extract_and_map_app_data_field .name .is_enabled .service_enabled .url .description .description_ext .registration .properties:array .uuid_type)
+    app_data=$(extract_and_map_app_data_field .name .is_enabled .service_enabled .url .no_registration .description .description_ext .registration .properties:array .uuid_type)
     total_enabled_apps=$(printf '%s\n' "$app_data" | awk 'NF{n++} END{print n+0}')
 
     if [ "$total_enabled_apps" -eq 0 ]; then
@@ -83,14 +99,7 @@ process_entries() {
         display_banner
         printf "Total applications: ${RED}$TOTAL_APPS${NC}\n"
         printf "\nConfiguring application ${RED}$entry_count${NC} of ${RED}$total_enabled_apps${NC}\n"
-        printf "\n[ ${GREEN}$name${NC} ]\n"
-        if [ -n "$url" ]; then
-            [ "$OS_IS_DARWIN" = "true" ] && key_modifier="Command" || key_modifier="CTRL"
-            printf "Go to $BLUE$url$NC to register an account. ($key_modifier + Click)\n"
-        fi
-        [ -n "$description" ] && printf "Description: ${YELLOW}$description${NC}\n"
-        [ -n "$description_ext" ] && printf "${YELLOW}$description_ext${NC}\n"
-        echo
+        display_app_details
 
         if [ -n "$properties" ]; then
             for entry in $properties; do
@@ -101,7 +110,7 @@ process_entries() {
                         ;;
                     *)
                         require_uuid=""
-                        entry_name="$entry"
+                        entry_name="${entry#\?}"
                         ;;
                 esac
 
@@ -110,7 +119,11 @@ process_entries() {
                     *"|$entry_name|"*) is_update=true ;;
                 esac
 
-                [ "$require_uuid" = "#" ] && process_uuid_user_choice || input_new_value
+                if [ "$require_uuid" = "#" ]; then
+                    process_uuid_user_choice
+                else
+                    input_new_value
+                fi
             done
         else
             printf "Press Enter to continue..."; read -r _ < /dev/tty
@@ -132,21 +145,14 @@ process_entries() {
 configure_app_inline() {
     app_name="$1"
 
-    app_data=$(extract_and_map_single_app_field "$app_name" .name .url .description .description_ext .properties:array .uuid_type .registration)
+    app_data=$(extract_and_map_single_app_field "$app_name" .name .url .no_registration .description .description_ext .properties:array .uuid_type .registration)
     eval "$app_data"
 
     : > "$REF_FILE"
 
     display_banner
     printf "Setting up credentials for...\n"
-    printf "\n[ ${GREEN}$name${NC} ]\n"
-    if [ -n "$url" ]; then
-        [ "$OS_IS_DARWIN" = "true" ] && key_modifier="Command" || key_modifier="CTRL"
-        printf "Go to $BLUE$url$NC to register an account. ($key_modifier + Click)\n"
-    fi
-    [ -n "$description" ] && printf "Description: ${YELLOW}$description${NC}\n"
-    [ -n "$description_ext" ] && printf "${YELLOW}$description_ext${NC}\n"
-    echo
+    display_app_details
 
     if [ -n "$properties" ]; then
         existing_entries=$([ -f "$ENV_FILE" ] && awk -F '=' '{print $1}' "$ENV_FILE" | tr '\n' '|')
@@ -159,7 +165,7 @@ configure_app_inline() {
                     ;;
                 *)
                     require_uuid=""
-                    entry_name="$entry"
+                    entry_name="${entry#\?}"
                     ;;
             esac
 
@@ -168,7 +174,11 @@ configure_app_inline() {
                 *"|$entry_name|"*) is_update=true ;;
             esac
 
-            [ "$require_uuid" = "#" ] && process_uuid_user_choice || input_new_value
+            if [ "$require_uuid" = "#" ]; then
+                process_uuid_user_choice
+            else
+                input_new_value
+            fi
         done
     fi
 

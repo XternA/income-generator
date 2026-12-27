@@ -90,6 +90,7 @@ release() {
 
 gc() {
     for _f in "$IGM_HOME"/.env.tmp.* "$IGM_HOME"/.env.run.tmp.* \
+              "$IGM_HOME"/.env.run.norm.* \
               "$IGM_HOME"/.env.magic.* "$IGM_HOME"/.env.probe.* \
               "$IGM_HOME"/.env.probe.*.enc "$IGM_HOME"/.env.key.tmp.*; do
         [ -e "$_f" ] || continue
@@ -106,6 +107,68 @@ gc() {
             *) kill -0 "$_p" 2>/dev/null || rm -rf "$LOCK_DIR" 2>/dev/null ;;
         esac
     fi
+    return 0
+}
+
+normalize_run() {
+    [ "$RUN" != "$VAULT" ] && [ -s "$RUN" ] || return 0
+    _norm="$RUN.norm.$$"
+    awk '
+        BEGIN {
+            sq = sprintf("%c", 39)
+            dq = sprintf("%c", 34)
+            bs = sprintf("%c", 92)
+            dl = sprintf("%c", 36)
+        }
+        {
+            line = $0
+            if (line ~ /^[ \t]*$/ || line ~ /^[ \t]*#/) { print line; next }
+            t = line
+            sub(/^[ \t]+/, "", t)
+            eq = index(t, "=")
+            if (eq == 0) { print line; next }
+            k = substr(t, 1, eq - 1)
+            sub(/[ \t]+$/, "", k)
+            v = substr(t, eq + 1)
+            n = length(v)
+            if (n >= 2 && substr(v, 1, 1) == sq && substr(v, n, 1) == sq) {
+                v = substr(v, 2, n - 2)
+            } else if (n >= 2 && substr(v, 1, 1) == dq && substr(v, n, 1) == dq) {
+                inner = substr(v, 2, n - 2)
+                out = ""
+                m = length(inner)
+                i = 1
+                while (i <= m) {
+                    c = substr(inner, i, 1)
+                    if (c == bs && i < m) { i++; c = substr(inner, i, 1) }
+                    out = out c
+                    i++
+                }
+                v = out
+            }
+            if (v == "" || v ~ /^[A-Za-z0-9_.:@\/+=-]+$/) {
+                enc = v
+            } else if (index(v, sq) == 0 && substr(v, length(v), 1) != bs) {
+                enc = sq v sq
+            } else {
+                out = ""
+                m = length(v)
+                for (i = 1; i <= m; i++) {
+                    c = substr(v, i, 1)
+                    if (c == bs || c == dq || c == dl) out = out bs c
+                    else out = out c
+                }
+                enc = dq out dq
+            }
+            print k "=" enc
+        }
+    ' "$RUN" > "$_norm" || { rm -f "$_norm" 2>/dev/null; return 1; }
+    if cmp -s "$_norm" "$RUN"; then
+        rm -f "$_norm" 2>/dev/null
+        return 0
+    fi
+    chmod 600 "$_norm" 2>/dev/null || { rm -f "$_norm" 2>/dev/null; return 1; }
+    mv "$_norm" "$RUN" 2>/dev/null || { rm -f "$_norm" 2>/dev/null; return 1; }
     return 0
 }
 
@@ -143,6 +206,10 @@ lock() {
     [ -s "$RUN" ] || { rm -f "$RUN" 2>/dev/null; return 0; }
 
     if ! crypto_ok; then
+        normalize_run || {
+            echo "igm: credentials could not be normalized — vault left unchanged" >&2
+            return 1
+        }
         if [ "$RUN" != "$VAULT" ]; then
             _tmp="$VAULT.tmp.$$"
             mv "$RUN" "$_tmp" && mv "$_tmp" "$VAULT"
@@ -152,6 +219,12 @@ lock() {
 
     if ! acquire; then
         echo "igm: credential vault locked by another process — not re-encrypted" >&2
+        return 1
+    fi
+
+    if ! normalize_run; then
+        release
+        echo "igm: credentials could not be normalized — vault left unchanged" >&2
         return 1
     fi
 

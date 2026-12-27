@@ -1,30 +1,4 @@
 services:
-    repocket:
-        container_name: repocket
-        image: repocket/repocket
-        restart: always
-        hostname: $DEVICE_ID
-        platform: ${REPOCKET_PLATFORM:-}
-        labels:
-            - project=standard
-            - com.centurylinklabs.watchtower.scope=igm
-        environment:
-            - RP_EMAIL=${REPOCKET_EMAIL:-}
-            - RP_API_KEY=${REPOCKET_API_KEY:-}
-        profiles:
-            - ${REPOCKET:-DISABLED}
-        dns:
-            - 1.1.1.1
-            - 8.8.8.8
-        cpus: $CPU_LIMIT
-        mem_limit: $RAM_LIMIT
-        mem_reservation: $RAM_RESERVE
-        logging:
-            driver: json-file
-            options:
-                max-size: 10k
-                max-file: 1
-
     proxyrack:
         container_name: proxyrack
         image: ghcr.io/xterna/proxyrack
@@ -159,55 +133,6 @@ services:
                 max-size: 10k
                 max-file: 1
 
-    gaga-node:
-        container_name: gaga-node
-        image: xterna/gaga-node
-        restart: always
-        hostname: $DEVICE_ID
-        labels:
-            - project=standard
-            - com.centurylinklabs.watchtower.scope=igm
-        environment:
-            - TOKEN=${GAGANODE_TOKEN:-}
-        profiles:
-            - ${GAGANODE:-DISABLED}
-        dns:
-            - 1.1.1.1
-            - 8.8.8.8
-        cpus: $CPU_LIMIT
-        mem_limit: $RAM_LIMIT
-        mem_reservation: $RAM_RESERVE
-        logging:
-            driver: json-file
-            options:
-                max-size: 10k
-                max-file: 1
-
-    bearshare:
-        container_name: bearshare
-        image: bearshare/bearshare${BEARSHARE_TAG:-}
-        restart: always
-        hostname: $DEVICE_ID
-        labels:
-            - project=standard
-            - com.centurylinklabs.watchtower.scope=igm
-        command: >
-            -email=${BEARSHARE_EMAIL:-}
-            -password=${BEARSHARE_PASSWORD:-}
-        profiles:
-            - ${BEARSHARE:-DISABLED}
-        dns:
-            - 1.1.1.1
-            - 8.8.8.8
-        cpus: $CPU_LIMIT
-        mem_limit: $RAM_LIMIT
-        mem_reservation: $RAM_RESERVE
-        logging:
-            driver: json-file
-            options:
-                max-size: 10k
-                max-file: 1
-
     proxybase:
         container_name: proxybase
         image: ghcr.io/proxybaseorg/peer-cli
@@ -222,30 +147,6 @@ services:
             ${DEVICE_ID:-}
         profiles:
             - ${PROXYBASE:-DISABLED}
-        dns:
-            - 1.1.1.1
-            - 8.8.8.8
-        cpus: $CPU_LIMIT
-        mem_limit: $RAM_LIMIT
-        mem_reservation: $RAM_RESERVE
-        logging:
-            driver: json-file
-            options:
-                max-size: 10k
-                max-file: 1
-
-    wizardgain:
-        container_name: wizardgain
-        image: wizardgain/worker
-        restart: always
-        hostname: $DEVICE_ID
-        labels:
-            - project=standard
-            - com.centurylinklabs.watchtower.scope=igm
-        environment:
-            - EMAIL=${WIZARDGAIN_EMAIL:-}
-        profiles:
-            - ${WIZARDGAIN:-DISABLED}
         dns:
             - 1.1.1.1
             - 8.8.8.8
@@ -286,5 +187,99 @@ services:
         healthcheck:
             disable: true
 
+    idlepay:
+        container_name: idlepay
+        image: ghcr.io/idlepay/idlepay
+        restart: always
+        hostname: $DEVICE_ID
+        labels:
+            - project=standard
+            - com.centurylinklabs.watchtower.scope=igm
+        environment:
+            - IDLEPAY_KEY=${IDLEPAY_KEY:-}
+        profiles:
+            - ${IDLEPAY:-DISABLED}
+        dns:
+            - 1.1.1.1
+            - 8.8.8.8
+        volumes:
+            - idlepay-data:/etc/idlepay
+        cpus: $CPU_LIMIT
+        mem_limit: $RAM_LIMIT
+        mem_reservation: $RAM_RESERVE
+        logging:
+            driver: json-file
+            options:
+                max-size: 10k
+                max-file: 1
+
+    urnetwork:
+        container_name: urnetwork
+        image: bringyour/community-provider:g4-latest
+        restart: always
+        hostname: $DEVICE_ID
+        labels:
+            - project=standard
+            - com.centurylinklabs.watchtower.scope=igm
+        command:
+            - auth-provide
+            - --user_auth=${URNETWORK_EMAIL:-}
+            - --password=${URNETWORK_PASSWORD:-}
+        profiles:
+            - ${URNETWORK:-DISABLED}
+        dns:
+            - 1.1.1.1
+            - 8.8.8.8
+        volumes:
+            - urnetwork-data:/root/.urnetwork
+        cpus: $CPU_LIMIT
+        mem_limit: $RAM_LIMIT
+        mem_reservation: $RAM_RESERVE
+        logging:
+            driver: json-file
+            options:
+                max-size: 10k
+                max-file: 1
+
+    proxybasemarkets:
+        container_name: proxybasemarkets
+        image: ghcr.io/proxybasehq/proxybase-cli:latest
+        restart: always
+        hostname: $DEVICE_ID
+        labels:
+            - project=standard
+            - com.centurylinklabs.watchtower.scope=igm
+        environment:
+            - MASTER_MNEMONIC=${PROXYBASE_MASTER_MNEMONIC:-}
+            - PROXYBASE_HD_INDEX=${IGM_PROXY_INDEX:-${PROXYBASE_HD_INDEX:-0}}
+        profiles:
+            - ${PROXYBASEMARKETS:-DISABLED}
+        dns:
+            - 1.1.1.1
+            - 8.8.8.8
+        volumes:
+            - $DATA_DIR/proxybasemarkets:/home/proxybase/.proxybase
+        cpus: $CPU_LIMIT
+        mem_limit: $RAM_LIMIT
+        mem_reservation: $RAM_RESERVE
+        logging:
+            driver: json-file
+            options:
+                max-size: 10k
+                max-file: 1
+        healthcheck:
+            test:
+                - CMD-SHELL
+                - >-
+                    proxybase-cli health >/dev/null &&
+                    status=$$(proxybase-cli seller status) &&
+                    case "$$status" in *"running (PID:"*) exit 0 ;; *) exit 1 ;; esac
+            interval: 30s
+            timeout: 10s
+            start_period: 15s
+            retries: 3
+
 volumes:
     bitping-data:
+    idlepay-data:
+    urnetwork-data:

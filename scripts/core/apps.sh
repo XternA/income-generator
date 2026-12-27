@@ -15,7 +15,7 @@ CORE_get_app_totals() {
 
 CORE_get_app_properties_index() {
     if [ -z "$CORE_APP_PROPERTIES_INDEX" ]; then
-        CORE_APP_PROPERTIES_INDEX=$(jq -r '.[] | select(.properties != null) | "\(.name)=\(.properties | map(ltrimstr("#")) | join(" "))"' "$JSON_FILE")
+        CORE_APP_PROPERTIES_INDEX=$(jq -r '.[] | select(.properties != null) | "\(.name)=\(.properties | map(select(startswith("?") | not)) | map(ltrimstr("#")) | join(" "))"' "$JSON_FILE")
     fi
 }
 

@@ -93,21 +93,20 @@ App registration can be done via IGM's TUI, CLI or Web UI interface.
 | **[Peer2Profit](https://tinyurl.com/3besa7wy)**     | :white_check_mark: | :white_check_mark: | Unlimited | Unlimited | Crypto |
 | **[Traffmonetizer](https://tinyurl.com/yspay8n7)**  | :white_check_mark: | :white_check_mark: | Unlimited | Unlimited | Crypto |
 | **[Pawns](https://tinyurl.com/3m25k4av)**           | :white_check_mark: | :x:                | Unlimited | 1         | PayPal, Crypto |
-| **[Repocket](https://tinyurl.com/3w6ekwyx)**        | :white_check_mark: | :white_check_mark: | Unlimited | 2         | PayPal, Wise |
 | **[Packetstream](https://tinyurl.com/22wccert)**    | :white_check_mark: | :x:                | Unlimited | 1         | PayPal |
 | **[Proxyrack](https://tinyurl.com/4ypm8wya)**       | :white_check_mark: | :white_check_mark: | 500       | 1         | PayPal |
 | **[Proxylite](https://tinyurl.com/ynhxy5we)**       | :white_check_mark: | :white_check_mark: | Unlimited | 1         | Crypto |
 | **[EarnFM](https://tinyurl.com/3pxam34v)**          | :white_check_mark: | :white_check_mark: | Unlimited | 1         | PayPal, Crypto |
-| **[Speedshare](https://tinyurl.com/bdddwn9e)**      | :white_check_mark: | :x:                | Unlimited | 1         | PayPal, Crypto |
 | **[Spide](https://tinyurl.com/y3xtfd9z)**           | :white_check_mark: | :x:                | Unlimited | Unlimited | PayPal, Crypto |
 | **[Grass](https://tinyurl.com/msfkrace)**           | :white_check_mark: | :x:                | Unlimited | 1         | Crypto |
 | **[Mysterium](https://tinyurl.com/5dkekpmc)**       | :white_check_mark: | :white_check_mark: | Unlimited | Unlimited | Crypto |
 | **[Bitping](https://tinyurl.com/2h5jam3b)**         | :white_check_mark: | :white_check_mark: | Unlimited | 1         | Crypto |
-| **[GagaNode](https://tinyurl.com/mr2fb8jf)**        | :white_check_mark: | :white_check_mark: | Unlimited | 1         | Crypto |
 | **[Wipter](https://tinyurl.com/mt8rj948)**          | :white_check_mark: | :x:                | Unlimited | Unlimited | Crypto |
 | **[ProxyBase](https://tinyurl.com/3z9sas27)**       | :white_check_mark: | :white_check_mark: | Unlimited | 1         | Crypto |
-| **[WizardGain](https://tinyurl.com/mw962kkv)**      | :white_check_mark: | :white_check_mark: | Unlimited | 1         | PayPal, Crypto |
 | **[AntGain](https://tinyurl.com/usdtrrus)**         | :white_check_mark: | :white_check_mark: | Unlimited | Unlimited | Crypto, PayPal (Soon) |
+| **[IdlePay](https://tinyurl.com/3dnb2hfb)**         | :white_check_mark: | :white_check_mark: | —         | 1         | Crypto |
+| **[URnetwork](https://tinyurl.com/yc2ejzb5)**       | :white_check_mark: | :white_check_mark: | —         | —         | Crypto |
+| **[ProxyBase Markets](https://tinyurl.com/4we6anj5)** | :white_check_mark: | :white_check_mark: | Unlimited | 1 | Crypto (Tempo) |
 
 ### Additional Applications
 These applications currently aren’t supported via IGM yet as they're desktop-GUI only versions. You can run them alongside IGM to earn in the meantime. Once supported, they will be integrated into IGM.

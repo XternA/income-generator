@@ -370,10 +370,17 @@ Architecture:     $CORE_OS_ARCH ($CORE_DOCKER_DISPLAY_ARCH)"
 __CACHED_LIMIT=""
 get_stats
 
-trap '$POST_OPS; clear_screen; exit 0' INT TERM HUP
+_unlock_interrupted=false
+trap '_unlock_interrupted=true' INT TERM HUP
 if ! CORE_require_unlocked_vault $DECRYPT_CRED; then
     trap - INT TERM HUP
     exit 1
+fi
+trap '$POST_OPS' 0
+trap 'clear_screen; exit 0' INT TERM HUP
+if [ "$_unlock_interrupted" = true ]; then
+    clear_screen
+    exit 0
 fi
 
 case "$1" in
@@ -401,7 +408,6 @@ case "$1" in
         . scripts/proxy/proxy-menu.sh
         _proxy_rc=$?
         if [ "${1:-}" = install ] && [ "$_proxy_rc" -ne 0 ]; then
-            $POST_OPS
             exit "$_proxy_rc"
         fi
         clear_screen
@@ -428,9 +434,7 @@ case "$1" in
                 exit 2
                 ;;
         esac
-        _guard_rc=$?
-        $POST_OPS
-        exit "$_guard_rc"
+        exit $?
         ;;
     start)
         shift
@@ -445,7 +449,6 @@ case "$1" in
             _start_rc=$?
             [ "$_start_rc" -ne 0 ] || clear_screen
         fi
-        $POST_OPS
         exit "$_start_rc"
         ;;
     stop)
@@ -462,9 +465,7 @@ case "$1" in
     restart)
         shift
         restart_application_group "$@"
-        _restart_rc=$?
-        $POST_OPS
-        exit "$_restart_rc"
+        exit $?
         ;;
     remove)
         shift
@@ -503,7 +504,6 @@ case "$1" in
         if [ "$_install_rc" -eq 0 ]; then
             clear_screen
         fi
-        $POST_OPS
         exit "$_install_rc"
         ;;
     uninstall)
@@ -560,7 +560,6 @@ case "$1" in
     update)
         run_updater --force; _urc=$?
         clear_screen
-        $POST_OPS
         exit $_urc
         ;;
     runtime)
@@ -589,5 +588,4 @@ case "$1" in
         echo "igm: '$1' is not a valid command. See 'igm help'."
         ;;
 esac
-$POST_OPS
 exit 0

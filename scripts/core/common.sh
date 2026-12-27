@@ -37,7 +37,7 @@ CORE_reorder_config_file() {
     if [ -z "$ordered_app_metadata" ]; then
         ordered_app_metadata=$(jq -r 'to_entries | map({
             name: .value.name,
-            props: (.value.properties // [] | map(ltrimstr("#")) | join(",")),
+            props: (.value.properties // [] | map(ltrimstr("?") | ltrimstr("#")) | join(",")),
             order: .key
         }) | .[] | "\(.name)|\(.props)|\(.order)"' "$JSON_FILE")
     fi
@@ -164,6 +164,47 @@ CORE_env_set() {
 
 CORE_env_append() {
     printf '%s=%s\n' "$2" "$3" >> "$1"
+}
+
+CORE_env_encode_credential() {
+    _cred_value="$1"
+    case "$_cred_value" in
+        \'*\'|\"*\")
+            _cred_value=$(CORE_env_decode_credential "$_cred_value")
+            ;;
+    esac
+    case "$_cred_value" in
+        *[!A-Za-z0-9_.:@/+=-]*)
+            case "$_cred_value" in
+                *"'"*|*\\)
+                    _cred_escaped=$(printf '%s' "$_cred_value" | sed 's/\\/\\\\/g; s/"/\\"/g; s/\$/\\$/g')
+                    printf '"%s"' "$_cred_escaped"
+                    ;;
+                *)
+                    printf "'%s'" "$_cred_value"
+                    ;;
+            esac
+            ;;
+        *)
+            printf '%s' "$_cred_value"
+            ;;
+    esac
+}
+
+CORE_env_decode_credential() {
+    _cred_raw="$1"
+    case "$_cred_raw" in
+        \'*\')
+            _cred_raw=${_cred_raw#\'}
+            _cred_raw=${_cred_raw%\'}
+            ;;
+        \"*\")
+            _cred_raw=${_cred_raw#\"}
+            _cred_raw=${_cred_raw%\"}
+            _cred_raw=$(printf '%s' "$_cred_raw" | sed 's/\\\([\\"$]\)/\1/g')
+            ;;
+    esac
+    printf '%s' "$_cred_raw"
 }
 
 CORE_write_json() {
