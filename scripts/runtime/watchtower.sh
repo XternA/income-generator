@@ -133,6 +133,24 @@ verify_sockguard_repair() {
     [ "$_running" = true ]
 }
 
+watchtower_state() {
+    _actual=$("$CONTAINER_ALIAS" inspect -f '{{json .Config.Cmd}}' "$updater_id") || return 1
+    _desired=$(printf '%s\n' "$_config" | jq -ers --arg name "$WATCHTOWER_ALIAS" '
+        select(length == 1) | .[0].services[$name].command | arrays') || return 1
+    printf '%s\n' "$_actual" | jq -ers --argjson desired "$_desired" '
+        select(length == 1) | if .[0] == $desired then "current" else "stale" end'
+}
+
+refresh_watchtower() {
+    watchtower_compose up --force-recreate --no-deps -d --pull never "$WATCHTOWER_ALIAS" || return 1
+    setup_watchtower on || return 1
+    check_proxy || return 1
+    _config=$(watchtower_compose config --format json) || return 1
+    [ -n "$updater_id" ] && [ -z "$old_updater$old_guard" ] || return 1
+    [ "$(watchtower_state)" = current ] || return 1
+    [ "$("$CONTAINER_ALIAS" inspect -f '{{.State.Running}}' "$updater_id")" = true ]
+}
+
 ensure_sockguard() {
     [ "$WATCHTOWER_MODE" = on ] || return 0
     _grant_key=SOCKGUARD_REQUEST_BODY_CONTAINER_CREATE_ALLOWED_BIND_MOUNTS
@@ -198,7 +216,15 @@ running_pair() {
 reconcile_watchtower() {
     [ -n "$updater_id" ] && [ -n "$guard_id" ] && [ -z "$old_updater$old_guard" ] || return 0
     running_pair || { [ "$?" = 2 ] && return 0; return 1; }
-    ensure_sockguard reconcile
+    check_proxy || return 1
+    ensure_sockguard reconcile || return 1
+    _state=$(watchtower_state) || return 1
+    if [ "$_state" != current ]; then
+        refresh_watchtower || {
+            echo 'Could not refresh the application updater configuration.' >&2
+            return 1
+        }
+    fi
 }
 
 remove_retired_network() {
