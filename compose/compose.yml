@@ -14,6 +14,8 @@ services:
             --cleanup
             --no-startup-message
             --rolling-restart=${IGM_WATCHTOWER_ROLLING_RESTART:-true}
+            --include-stopped
+            --include-restarting
             --interval 14400
             --scope igm
             --http-api-periodic-polls
